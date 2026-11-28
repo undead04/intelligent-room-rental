@@ -22,7 +22,7 @@ docs/evaluation/
 - 📊 [**Báo Cáo Tổng Hợp Đánh Giá Hệ Thống Homigo (AI Agent + Ablation + ML v2)**](./reports/2026-11-evaluation-summary.md):
   - **Hệ Thống Eval 3 Tầng Hợp Nhất (`python -m eval.run all --llm --k 2 --pacing 4.5`):** Đã chạy thực tế với `gemini-3.5-flash-lite` và xuất **1 báo cáo duy nhất** kèm **Executive Summary**:
     - *Tầng 1:* Guardrail **`137 ca`** (`100.0%` ngoài HARD, `0.0%` chặn nhầm), Grounding **`600 ca`** (`100.0%` phát hiện lỗi tiêm), NLU **`44 ca vàng`** (**`95.5%` (`42/44`)** exact match).
-    - *Tầng 2:* `Agent Eval` **`2026.11.v4`** (`20 ca`, `k=2`: **`pass^2 = 90.0%` (`18/20`)**, Trajectory **`97.5%`**, DoD **`93.3%`**), `Skill Eval` **`2026.11.v2`** (`15 ca`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`), và cổng `Regression Gate`.
+    - *Tầng 2:* `Agent Eval` **`2026.11.v5`** (`20 ca`, `k=2`, Full Graph System Trajectory: **`pass^2 = 85.0%` (`17/20`)**, Trajectory **`87.5%`**, DoD **`100.0%`**), `Skill Eval` **`2026.11.v2`** (`15 ca`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`), và cổng `Regression Gate`.
     - *Tầng 3:* **Ablation Study End-to-End (`15 kịch bản`):** `E_full` giữ **`0.0%`** lỗi lọt tới người dùng và **`0.0%`** fallback câu mẫu (so với `8.3%` ở `B_+NLU` và `16.7%` ở `D_+verify_no_retry`).
   - **Mô hình Định giá ML v2:** Ensemble Blend **`MAE = 598,769 đ`**, **`R²(Log) = 0.7235`**, Conformal Coverage **`83.15%`**.
 - 🧑‍🎓 [**Human Evaluation Report Template (Mô phỏng N = 30 sinh viên)**](./reports/demo-human-eval-simulation.md):

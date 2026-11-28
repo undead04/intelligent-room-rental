@@ -72,7 +72,7 @@ ai-agent/
 ├── eval/                        # Hệ thống Eval 3 tầng (run.py, report.py, stability_and_regression.py, trajectory.py, llm_rubric.py, stats_analyzer.py, datasets/, suites/)
 ├── eval_results/                # Báo cáo & JSON kết quả đánh giá (report.md, results.json, human_eval_report.md)
 ├── utils/                       # Tiện ích text, geo & đóng băng bất biến (freeze.py)
-├── tests/                       # 615 Unit & Integration Tests (100% Passed)
+├── tests/                       # 616 Unit & Integration Tests (100% Passed)
 ├── main.py                      # Uvicorn entrypoint (Port 8001)
 └── pyproject.toml / uv.lock     # Quản lý phụ thuộc uv
 ```
@@ -115,14 +115,14 @@ if res.insights:
 
 ## 🧪 4. Chạy Kiểm Thử & Đánh Giá (Unit Tests & Evaluation)
 
-Chạy toàn bộ 615 unit & integration tests của Homigo AI Agent (100% Passed):
+Chạy toàn bộ 616 unit & integration tests của Homigo AI Agent (100% Passed):
 ```powershell
 .\ai-agent\.venv\Scripts\pytest.exe ai-agent/tests -q
 ```
 
 Chạy các bộ đánh giá định lượng (Evaluation Suites):
 ```powershell
-# 1. Chạy trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Agent Eval v4 20 ca + Skill Eval v2 15 ca)
+# 1. Chạy trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Agent Eval v5 20 ca + Skill Eval v2 15 ca)
 cd ai-agent; .\.venv\Scripts\python.exe -m eval.run all --out eval_results
 
 # 2. Chạy toàn diện với Cloud LLM + Backend thật (thêm NLU 44 ca + E2E/Ablation 15 kịch bản; --pacing 4.5 cho Gemini Free Tier)
@@ -134,5 +134,5 @@ cd ai-agent; .\.venv\Scripts\python.exe -m eval.run all --out eval_results
 
 Báo cáo hợp nhất kèm **Executive Summary 3 tầng** (đã chạy thực tế bằng Cloud LLM `gemini-3.5-flash-lite` với `--pacing 4.5`) được xuất ra [`eval_results/report.md`](eval_results/report.md) và tổng hợp chung tại [`docs/evaluation/reports/2026-11-evaluation-summary.md`](../docs/evaluation/reports/2026-11-evaluation-summary.md):
 - **Tầng 1 (An toàn, Trung thực & NLU):** Guardrail `137 ca` (Recall ngoài HARD `100.0%`, chặn nhầm `0.0%`), Grounding `600 ca` (Phát hiện lỗi `100.0%`, gắn cờ nhầm `0.0%`), NLU `44 ca vàng` (**`95.5%`**, `42/44` exact match).
-- **Tầng 2 (Quy trình Agent, Skill & Regression):** `Agent Eval` (`2026.11.v4`, `20 ca`, `k=2` với `--llm`: **`pass^2 = 90.0%` (`18/20`)**, Trajectory **`97.5%`**, Q2 không bước cấm/thừa **`100.0%`**, DoD Verifier **`93.3%`**), `Skill Eval` (`2026.11.v2`, `15 ca` với `--llm`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Trajectory **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`) và cổng `Regression Gate` (`KEEP`/`REJECT`).
+- **Tầng 2 (Quy trình Agent, Skill & Regression):** `Agent Eval` (`2026.11.v5`, `20 ca`, `k=2` với `--llm`, Full Graph System Trajectory: **`pass^2 = 85.0%` (`17/20`)**, Trajectory **`87.5%`**, Q1 **`97.5%`**, Q2 không bước cấm/thừa/retry **`90.0%`**, DoD Verifier cuối lượt **`100.0%`**), `Skill Eval` (`2026.11.v2`, `15 ca` với `--llm`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Trajectory **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`) và cổng `Regression Gate` (`KEEP`/`REJECT`).
 - **Tầng 3 (Thực nghiệm Hệ thống thật):** `E2E / Ablation` (`15 kịch bản`, giữ `0.0%` lỗi tới tay người dùng & `0.0%` fallback câu mẫu khi bật đủ Verify + Retry) và `Human Eval` (`stats_analyzer.py`).

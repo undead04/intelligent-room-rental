@@ -302,6 +302,69 @@ def test_trajectory_ungradable_when_trace_missing_order_tool_or_args(bad_tool_sp
     assert grade.gradability_errors
 
 
+def test_system_trajectory_fails_on_verify_retry_and_node_violations() -> None:
+    spec = TrajectorySpec(
+        required_tools=("resolve_location", "search_rooms"),
+        required_nodes=("guardrail_node", "understand_node", "retrieval_node", "decision_node", "verify_node", "formatter_node"),
+        forbidden_nodes=("clarification_node", "advisory_node"),
+        max_visits_per_node={"verify_node": 1},
+        allow_verify_retry=False,
+    )
+
+    # 1. Verify fail lần 1 -> retry -> lần 2 pass: dù tool sạch vẫn PHẢI FAIL khi allow_verify_retry=False
+    retry_trace = [
+        _span(1, "node_executed", node="guardrail_node", status="ok"),
+        _span(2, "node_executed", node="understand_node", status="ok"),
+        _span(3, "tool_call", tool="resolve_location", args={"q": "Thủ Đức"}),
+        _span(4, "tool_call", tool="search_rooms", args={"query": "phòng trọ"}),
+        _span(5, "node_executed", node="retrieval_node", status="ok"),
+        _span(6, "node_executed", node="decision_node", status="ok"),
+        _span(7, "verifier_decision", node="verify_node", passed=False, next_decision="retry", failures=[{"condition_id": "cond_factual_grounding"}]),
+        _span(8, "node_executed", node="verify_node", status="ok"),
+        _span(9, "node_executed", node="decision_node", status="ok"),
+        _span(10, "verifier_decision", node="verify_node", passed=True, next_decision="pass", failures=[]),
+        _span(11, "node_executed", node="verify_node", status="ok"),
+        _span(12, "node_executed", node="formatter_node", status="ok"),
+    ]
+    g_retry = grade_trajectory(retry_trace, spec)
+    assert g_retry.gradable is True
+    assert g_retry.sufficient_required_steps is True
+    assert g_retry.no_forbidden_or_redundant_steps is False
+    assert g_retry.verify_retry_violations
+    assert g_retry.redundant_node_visits
+    assert g_retry.passed is False
+
+    # 2. Nếu bật allow_verify_retry=True và tăng max_visits_per_node thì chấp nhận lượt retry hợp lệ
+    spec_allow_retry = replace(spec, allow_verify_retry=True, max_visits_per_node={"verify_node": 2})
+    g_retry_ok = grade_trajectory(retry_trace, spec_allow_retry)
+    assert g_retry_ok.passed is True
+
+    # 3. Đi vào forbidden_node hoặc thiếu required_node -> FAIL
+    bad_node_trace = [
+        _span(1, "node_executed", node="guardrail_node", status="ok"),
+        _span(2, "node_executed", node="understand_node", status="ok"),
+        _span(3, "node_executed", node="clarification_node", status="ok"),
+        _span(4, "tool_call", tool="resolve_location", args={"q": "Thủ Đức"}),
+        _span(5, "tool_call", tool="search_rooms", args={"query": "phòng trọ"}),
+        _span(6, "node_executed", node="formatter_node", status="ok"),
+    ]
+    g_bad_node = grade_trajectory(bad_node_trace, spec)
+    assert g_bad_node.sufficient_required_steps is False
+    assert "retrieval_node" in g_bad_node.missing_required_nodes
+    assert g_bad_node.no_forbidden_or_redundant_steps is False
+    assert g_bad_node.forbidden_node_violations
+    assert g_bad_node.passed is False
+
+    # 4. Trace thiếu span node_executed khi spec có ràng buộc node -> ungradable
+    no_node_trace = [
+        _span(1, "tool_call", tool="resolve_location", args={"q": "Thủ Đức"}),
+        _span(2, "tool_call", tool="search_rooms", args={"query": "phòng trọ"}),
+    ]
+    g_no_node = grade_trajectory(no_node_trace, spec)
+    assert g_no_node.gradable is False
+    assert g_no_node.passed is False
+
+
 # ---------------------------------------------------------------------------
 # C. Repeated Runs (pass^k) & First-Divergence Trace Diff Tests
 # ---------------------------------------------------------------------------
@@ -336,7 +399,7 @@ def test_repeated_runs_detects_unstable_case_and_pins_first_divergence() -> None
     assert div["case_id"] == "norm_place_search"
     assert div["run_id_a"] != div["run_id_b"]
     assert div["step_type"] == "model_call"
-    assert div["first_diff_index"] == 0
+    assert div["first_diff_index"] == 1
     assert "output" in div["diff_fields"]
 
 
