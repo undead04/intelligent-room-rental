@@ -157,23 +157,8 @@ def test_concrete_poi_rescued_when_nlu_marks_location_is_vague():
     assert route_after_understand({"needs_clarification": plan.needs_clarification}) == "retrieval_node"
 
 
-def test_concrete_poi_rescued_from_user_text_when_nlu_omits_location_text():
-    """Khi LLM đặt location_text=None + location_is_vague=True dù user nêu tên riêng KCN Amata Biên Hòa -> vẫn giải cứu; câu mơ hồ thực sự giữ nguyên clarify."""
-    a_concrete = TurnAnalysis(
-        intent="new_search",
-        patch=PreferencePatch(
-            location_text=None,
-            location_is_vague=True,
-            vague_category="khu công nghiệp",
-            location_region="Đồng Nai",
-        ),
-    )
-    plan_ok, _ = run(a_concrete, text="Tìm trọ gần KCN Amata Biên Hòa")
-    assert plan_ok.needs_clarification is False
-    assert plan_ok.preferences.location_text == "KCN Amata Biên Hòa"
-    assert route_after_understand({"needs_clarification": plan_ok.needs_clarification}) == "retrieval_node"
-
-    # Trường hợp mơ hồ thật sự ("gần khu công nghiệp ở Bình Dương") -> PHẢI tiếp tục clarify
+def test_vague_location_without_concrete_place_keeps_clarifying():
+    """Khi LLM đặt location_text=None + location_is_vague=True cho địa danh chung chung -> PHẢI tiếp tục clarify."""
     a_vague = TurnAnalysis(
         intent="new_search",
         patch=PreferencePatch(
@@ -370,3 +355,97 @@ def test_nlu_postprocess_normalizes_structured_page_navigation_invariants_and_ro
 
     assert route_after_understand({"intent": "page_navigation", "page_switched": True, "direct_reply": False}) == "decision_node"
     assert route_after_understand({"intent": "page_navigation", "page_switched": False, "direct_reply": True}) == "formatter_node"
+
+
+def test_ambiguous_candidate_numeric_selection_recovers_from_misclassified_followup_or_smalltalk():
+    """Khi đang chờ chọn địa điểm ambiguous (rooms=[]), user gõ '3' hoặc 'số 3' phải chọn đúng ứng viên số 3 kể cả khi NLU trả room_followup/smalltalk."""
+    from core.session_store import SessionData
+    from intelligence.understand import interpret_turn
+    from tests.e2e_helpers import FakeLLM
+
+    cands = [
+        {"name": "Cơ sở 1", "lat": 10.77, "lng": 106.64, "address": "Q5"},
+        {"name": "Cơ sở 2", "lat": 10.76, "lng": 106.68, "address": "Q5"},
+        {"name": "Trường ĐH Sư Phạm Kỹ Thuật VGU", "lat": 10.799, "lng": 106.671, "address": "307A Nguyễn Trọng Tuyển"},
+    ]
+
+    for bad_analysis, msg in [
+        (TurnAnalysis(intent="room_followup", referenced_room_rank=3), "số 3"),
+        (TurnAnalysis(intent="smalltalk"), "3"),
+    ]:
+        session = SessionData(session_id="ambig_s")
+        session.pending_ambiguous_location = "Đại học Sư phạm Kỹ thuật"
+        session.pending_ambiguous_candidates = cands
+        llm = FakeLLM().on("TurnAnalysis", bad_analysis)
+        plan = interpret_turn(msg, session, llm)
+        assert plan.intent == "refine_search"
+        assert plan.needs_clarification is False
+        assert plan.preferences.location_text == "Trường ĐH Sư Phạm Kỹ Thuật VGU"
+        assert plan.preferences.lat == 10.799 and plan.preferences.lng == 106.671
+
+
+def test_new_search_resets_stale_preferences_and_clears_pending_ambiguous():
+    """new_search phải xóa sạch tiêu chí cũ (tránh dính amenities/room_type) và understand_node phải dọn pending_ambiguous khi đổi hướng."""
+    from core.session_store import SessionData, SessionStore
+    from domain.enums import Amenity, RoomType
+    from domain.schemas import UserPreferenceState
+    from graph.deps import Deps
+    from graph.nodes.understand import make_understand_node
+    from intelligence.understand import interpret_turn
+    from tests.e2e_helpers import FakeLLM, SKILL
+
+    stale_pref = UserPreferenceState(
+        location_text="Thủ Đức",
+        location_kind="admin",
+        max_price=5_000_000,
+        amenities=[Amenity.MEZZANINE],
+        allowed_room_types=[RoomType.STUDIO],
+    )
+    session = SessionData(session_id="reset_s")
+    session.preferences = stale_pref
+    session.pending_ambiguous_location = "ĐH Sư phạm"
+    session.pending_ambiguous_candidates = [{"name": "CS1", "lat": 10.7, "lng": 106.6}]
+
+    llm = FakeLLM().on(
+        "TurnAnalysis",
+        TurnAnalysis(
+            intent="new_search",
+            patch=PreferencePatch(
+                location_text="Quận 1",
+                location_kind="admin",
+                max_price=2_000_000,
+                allowed_room_types=[RoomType.APARTMENT],
+            ),
+        ),
+    )
+    plan = interpret_turn("Tìm căn hộ ở Quận 1 dưới 2 triệu", session, llm)
+    assert plan.preferences.amenities == []
+    assert plan.preferences.allowed_room_types == [RoomType.APARTMENT]
+    assert plan.preferences.location_text == "Quận 1"
+    assert plan.preferences.max_price == 2_000_000
+
+    # understand_node dọn sạch pending_ambiguous khi chuyển sang skill_advice hoặc off_topic
+    for next_intent in ("skill_advice", "off_topic"):
+        store = SessionStore()
+        s = store.get_or_create_session(f"node_{next_intent}")
+        s.pending_ambiguous_location = "ĐH Sư phạm"
+        s.pending_ambiguous_candidates = [{"name": "CS1", "lat": 10.7, "lng": 106.6}]
+        node = make_understand_node(
+            Deps(
+                sessions=store,
+                get_llm=lambda temperature=None: FakeLLM().on(
+                    "TurnAnalysis",
+                    TurnAnalysis(intent=next_intent, skill_slug="rental-contract-advisor" if next_intent == "skill_advice" else None),
+                ),
+                base_prompt="BASE",
+                decision_system_prompt="DECISION",
+                search_rooms=lambda **kw: [],
+                geocode=lambda q, h=None: None,
+                admin_lookup=None,
+                consult_skill=lambda s, q="": {},
+                skills=lambda: {SKILL.slug: SKILL},
+            )
+        )
+        node({"session_id": f"node_{next_intent}", "user_message": "hỏi khác"})
+        assert s.pending_ambiguous_location is None
+        assert s.pending_ambiguous_candidates == []

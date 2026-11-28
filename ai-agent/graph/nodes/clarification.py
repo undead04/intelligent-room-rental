@@ -12,12 +12,20 @@ from intelligence.nlu import is_daily_quota_exhausted, sanitize_user_text
 
 logger = logging.getLogger(__name__)
 
-FALLBACK_TEXT = "Chào bạn! Bạn có thể chia sẻ cụ thể tên địa điểm (trường học, công ty, khu công nghiệp) hoặc khu vực bạn muốn tìm phòng để Homigo hỗ trợ nhé!"
-BUDGET_FALLBACK_TEXT = "Bạn muốn nâng hoặc điều chỉnh trần ngân sách lên tối đa khoảng bao nhiêu (ví dụ: 3.5 triệu hay 4 triệu/tháng) ạ?"
+FALLBACK_TEXT = (
+    "Chào bạn! Mình là **Homigo AI**. Bạn có thể chia sẻ cụ thể nhu cầu muốn mình hỗ trợ hôm nay không?\n\n"
+    "- **Tìm phòng trọ / căn hộ** (nêu khu vực, ngân sách hoặc tiện ích mong muốn)\n"
+    "- **Xem mặt bằng giá** theo khu vực\n"
+    "- **Tư vấn hợp đồng & kinh nghiệm thuê trọ**"
+)
+BUDGET_FALLBACK_TEXT = (
+    "Bạn muốn nâng hoặc điều chỉnh **trần ngân sách** lên tối đa khoảng bao nhiêu?\n\n"
+    "- Ví dụ: **3.5 triệu/tháng** hoặc **4 triệu/tháng**"
+)
 
 
 class ClarifyReply(BaseModel):
-    text: str = Field(description="Câu trả lời/hỏi lại cho người dùng, tự nhiên, lịch sự, ngắn gọn")
+    text: str = Field(description="Câu trả lời/hỏi lại cho người dùng bằng Markdown gọn rõ (**in đậm**, danh sách `-` khi liệt kê; không dùng bảng `|...|` hay `---`), tự nhiên, lịch sự, ngắn gọn")
     suggestions: list[str] = Field(default_factory=list, description="Gợi ý tên cụ thể (nếu là địa danh chung chung hoặc mốc giá) để người dùng chọn")
 
 
@@ -68,8 +76,11 @@ def make_clarification_node(deps: Deps):
                 )
             else:
                 guide = (
-                    "Nếu người dùng chỉ chào hỏi/cảm ơn thì đáp lại thân thiện rồi mời họ nêu nhu cầu. "
-                    "Nếu thiếu khu vực hoặc ngân sách, hãy hỏi khéo léo để bổ sung."
+                    "Nếu người dùng chào hỏi, cảm ơn hoặc nhắn từ/cụm từ quá ngắn, mơ hồ chưa rõ ý định (như chỉ gõ tên trường học hay địa danh): "
+                    "đáp lại thân thiện và hỏi rõ họ muốn mình hỗ trợ việc gì (**tìm phòng trọ**, **xem mặt bằng giá**, hay **tư vấn hợp đồng thuê trọ**). "
+                    "KHÔNG tự hỏi kiểu 'bạn muốn tìm ở khu vực nào?' để tránh tạo ngữ cảnh tìm kiếm giả cho lượt sau. "
+                    "Chỉ hỏi bổ sung khu vực hoặc ngân sách khi người dùng đã nêu rõ ý định tìm phòng. "
+                    "Trình bày ngắn gọn bằng Markdown (**in đậm**, danh sách `-`; không dùng bảng hay `---`)."
                 )
             try:
                 call_msgs = [
@@ -102,9 +113,11 @@ def make_clarification_node(deps: Deps):
             if needs_budget:
                 cur_max = getattr(pref, "max_price", None) if pref is not None else None
                 if isinstance(cur_max, (int, float)) and cur_max > 0:
+                    sugs = "\n".join(f"- **{s}**" for s in budget_suggestions)
                     text = (
-                        f"Ngân sách tối đa hiện tại đang là {format_vnd_million(cur_max)}. "
-                        f"Bạn muốn điều chỉnh trần ngân sách lên/xuống tối đa khoảng bao nhiêu (vd: {' hay '.join(budget_suggestions)}) ạ?"
+                        f"Ngân sách tối đa hiện tại là **{format_vnd_million(cur_max)}**. "
+                        "Bạn muốn điều chỉnh **trần ngân sách** lên/xuống tối đa khoảng bao nhiêu?\n\n"
+                        f"{sugs}"
                     )
                 else:
                     text = BUDGET_FALLBACK_TEXT

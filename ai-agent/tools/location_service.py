@@ -1,11 +1,8 @@
-"""Phân giải địa danh bằng CODE (không gọi LLM): hành chính -> (city_id, district_id, ward_id); địa điểm cụ thể -> (lat, lng).y).
-"""
+"""Phân giải địa danh bằng CODE (không gọi LLM): hành chính -> (city_id, district_id, ward_id); địa điểm cụ thể -> (lat, lng)."""
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Optional
@@ -102,139 +99,6 @@ def infer_region_from_preference(pref: Any) -> Optional[str]:
 
 
 _PAREN_RE = re.compile(r"\s*\([^)]*\)")
-
-_POI_CACHE: Optional[list[dict[str, Any]]] = None
-
-
-def _load_local_pois() -> list[dict[str, Any]]:
-    global _POI_CACHE
-    if _POI_CACHE is not None:
-        return _POI_CACHE
-    data_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "university_campuses.json")
-    try:
-        if os.path.exists(data_path):
-            with open(data_path, "r", encoding="utf-8") as f:
-                _POI_CACHE = json.load(f)
-        else:
-            _POI_CACHE = []
-    except Exception:
-        _POI_CACHE = []
-    return _POI_CACHE
-
-
-def _load_university_pois() -> list[dict[str, Any]]:
-    """Tương thích ngược cho _load_local_pois()."""
-    return _load_local_pois()
-
-
-def _haversine_km_local(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    import math
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lng2 - lng1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
-
-
-def _local_poi_enabled() -> bool:
-    """Cho phép tắt/bật từ điển POI cục bộ qua HOMIGO_USE_LOCAL_POI (hạn chế phụ thuộc hardcode khi đã có Goong Places)."""
-    return os.getenv("HOMIGO_USE_LOCAL_POI", "true").strip().lower() not in ("0", "false", "no", "off")
-
-
-def lookup_local_poi_candidates(text: str, region_hint: Optional[str] = None) -> list[dict[str, Any]]:
-    """Tra cứu các POI cục bộ khớp tên/alias (0 ms), có lọc theo region_hint nếu cung cấp."""
-    if not text or not _local_poi_enabled():
-        return []
-    pois = _load_local_pois()
-    if not pois:
-        return []
-
-    clean = re.sub(
-        r"^(?:gần|quanh|khu\s+vực|ở|cạnh|đối\s+diện|tìm\s+phòng\s+(?:gần|quanh))\s+",
-        "",
-        text,
-        flags=re.IGNORECASE,
-    ).strip()
-
-    effective_hint = region_hint
-    base_clean = clean
-    if "," in clean:
-        head_part, tail_part = [p.strip() for p in clean.rsplit(",", 1)]
-        inferred_tail = infer_region_from_location_text(tail_part)
-        if inferred_tail and head_part:
-            base_clean = head_part
-            effective_hint = effective_hint or inferred_tail
-
-    clean_k = norm_key(clean)
-    base_k = norm_key(base_clean)
-    clean_k_sub = re.sub(r"^(?:truong|dh|dai hoc|hoc vien|ky tuc xa|ktx)\s+", "", base_k).strip()
-    norm_hint = norm_key(effective_hint) if effective_hint else ""
-
-    candidates: list[dict[str, Any]] = []
-    for poi in pois:
-        names = [poi.get("name", ""), poi.get("short_name", "")] + list(poi.get("aliases", []))
-        norm_names = {norm_key(n) for n in names if n}
-        if clean_k in norm_names or base_k in norm_names or (clean_k_sub and clean_k_sub in norm_names):
-            candidates.append(poi)
-
-    if not candidates:
-        return []
-
-    if len(candidates) > 1 and norm_hint:
-        hinted = []
-        for c in candidates:
-            c_reg = norm_key(c.get("region", ""))
-            if c_reg and (c_reg in norm_hint or norm_hint in c_reg):
-                hinted.append(c)
-        if hinted:
-            return hinted
-
-    return candidates
-
-
-def lookup_university_poi(text: str, region_hint: Optional[str] = None) -> Optional[dict[str, Any]]:
-    """Tra cứu nhanh POI cục bộ từ từ điển (0 ms), trả 1 POI phù hợp nhất (giữ tương thích ngược)."""
-    candidates = lookup_local_poi_candidates(text, region_hint)
-    return candidates[0] if candidates else None
-
-
-def find_poi_in_text(user_text: str, region_hint: Optional[str] = None) -> Optional[str]:
-    """Dò tìm tên riêng/alias của POI cục bộ nằm nguyên cụm bên trong câu nói người dùng."""
-    norm_u = norm_key(user_text or "")
-    if not norm_u:
-        return None
-    pois = _load_local_pois()
-    if not pois:
-        return None
-
-    hits: list[tuple[int, dict[str, Any]]] = []
-    for poi in pois:
-        names = [poi.get("name", ""), poi.get("short_name", "")] + list(poi.get("aliases", []))
-        best_len = 0
-        for raw_name in names:
-            k = norm_key(raw_name)
-            # Chỉ dò cụm từ >= 3 ký tự khớp nguyên ranh giới từ để tránh trùng ngẫu nhiên
-            if len(k) < 3:
-                continue
-            if re.search(rf"(?:^|\s){re.escape(k)}(?:\s|$)", norm_u):
-                best_len = max(best_len, len(k))
-        if best_len > 0:
-            hits.append((best_len, poi))
-
-    if not hits:
-        return None
-
-    hits.sort(key=lambda item: item[0], reverse=True)
-    max_len = hits[0][0]
-    top_pois = [p for ln, p in hits if ln == max_len]
-    if len(top_pois) > 1 and region_hint:
-        norm_hint = norm_key(region_hint)
-        for p in top_pois:
-            p_reg = norm_key(p.get("region", ""))
-            if p_reg and (p_reg in norm_hint or norm_hint in p_reg):
-                return str(p.get("name") or "") or None
-    return str(top_pois[0].get("name") or "") or None
 
 
 def _dedot(name: Optional[str]) -> str:
@@ -430,32 +294,6 @@ def resolve_location(
         res = resolve_admin(text, admin_lookup, region_hint)
         if res.kind in ("admin", "ambiguous"):
             return res
-
-    # Tra cứu nhanh POI cục bộ (0 ms, 0 LLM) trước khi kiểm tra admin_not_found / gọi Backend geocode
-    poi_matches = lookup_local_poi_candidates(text, region_hint)
-    valid_pois = [p for p in poi_matches if p.get("lat") is not None and p.get("lng") is not None]
-    if valid_pois:
-        clusters: list[dict[str, Any]] = []
-        for p in valid_pois:
-            p_lat, p_lng = float(p["lat"]), float(p["lng"])
-            if not any(_haversine_km_local(p_lat, p_lng, float(c["lat"]), float(c["lng"])) <= 0.5 for c in clusters):
-                clusters.append(p)
-        if len(clusters) == 1:
-            return LocationResolution("point", lat=float(clusters[0]["lat"]), lng=float(clusters[0]["lng"]))
-        return LocationResolution(
-            "ambiguous",
-            level="place",
-            candidates=[
-                {
-                    "name": str(c.get("name") or ""),
-                    "lat": float(c["lat"]),
-                    "lng": float(c["lng"]),
-                    "address": str(c.get("address") or ""),
-                    "region": str(c.get("region") or ""),
-                }
-                for c in clusters[:5]
-            ],
-        )
 
     if kind == "admin":
         return LocationResolution("admin_not_found")   # NLU chắc chắn là hành chính mà DB không có -> "chưa có dữ liệu"

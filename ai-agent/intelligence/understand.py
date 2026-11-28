@@ -27,25 +27,22 @@ from intelligence.nlu import (
 )
 from intelligence.pagination import plan_page_navigation
 from utils.text import norm_key
-from tools.location_service import (
-    find_poi_in_text,
-    infer_region_from_location_text,
-    lookup_local_poi_candidates,
-)
+from tools.location_service import infer_region_from_location_text
 
 logger = logging.getLogger(__name__)
 
 SAFE_TEXT = {
     "PROMPT_INJECTION_DETECTED": (
-        "Xin lỗi, tôi là Homigo AI - Cố vấn chuyên hỗ trợ tìm kiếm phòng trọ và nhà ở. "
-        "Tôi được thiết lập để từ chối các yêu cầu can thiệp vào chỉ dẫn hệ thống. "
-        "Bạn có cần tôi hỗ trợ tìm phòng trọ ở khu vực nào không?"
+        "Mình là **Homigo AI** — trợ lý hỗ trợ tìm kiếm phòng trọ và nhà ở.\n\n"
+        "- Mình từ chối các yêu cầu can thiệp hoặc thay đổi chỉ dẫn hệ thống.\n"
+        "- Bạn cần mình hỗ trợ **tìm phòng trọ**, **tra cứu mặt bằng giá**, hay **tư vấn hợp đồng thuê trọ** không?"
     ),
     "OFF_TOPIC_QUERY": (
-        "Tôi là Homigo AI - Trợ lý hỗ trợ tìm kiếm phòng trọ và căn hộ. "
-        "Hiện tại tôi chỉ hỗ trợ tìm phòng cho thuê, phân tích/so sánh thông tin phòng đã đề xuất, mặt bằng giá và tư vấn hợp đồng thuê trọ; "
-        "chưa hỗ trợ tra cứu vị trí/thông tin địa danh thuần túy, mua bán nhà đất, đăng tin hay đặt/giữ phòng hộ. "
-        "Bạn có thể cho tôi biết bạn đang muốn tìm phòng gần trường học hay khu vực nào không?"
+        "Mình là **Homigo AI** — trợ lý hỗ trợ tìm kiếm phòng trọ và căn hộ. Hiện tại mình có thể giúp bạn:\n\n"
+        "- **Tìm phòng cho thuê** theo khu vực, ngân sách và tiện ích.\n"
+        "- **Phân tích, so sánh** các phòng đã đề xuất.\n"
+        "- **Tra cứu mặt bằng giá** và **tư vấn hợp đồng thuê trọ**.\n\n"
+        "Mình chưa hỗ trợ tra cứu thông tin địa danh thuần túy, mua bán nhà đất, đăng tin hay đặt/giữ phòng hộ. Bạn đang cần mình hỗ trợ nội dung nào ở trên?"
     ),
 }
 
@@ -160,38 +157,6 @@ def _plan_multi_intent_order(
     return ordered
 
 
-def _build_multi_intent_reply(
-    analysis: TurnAnalysis,
-    skills: Optional[dict[str, Any]],
-    has_patch: bool,
-) -> str:
-    """Sinh đoạn hội thoại tự nhiên khi người dùng nhập gộp nhiều mệnh lệnh khác nhánh trong cùng 1 lượt."""
-    skill_desc = "cẩm nang thuê trọ"
-    if analysis.skill_slug and skills and analysis.skill_slug in skills:
-        meta = skills[analysis.skill_slug]
-        skill_desc = (getattr(meta, "description", "") or getattr(meta, "name", "") or skill_desc).strip().rstrip(".")
-
-    rank_str = f"phòng Top {analysis.referenced_room_rank}" if analysis.referenced_room_rank else "phòng đã đề xuất"
-
-    if has_patch and analysis.skill_slug:
-        return (
-            "Homigo thấy bạn đang yêu cầu nhiều việc cùng lúc. Mình đã ghi nhận sẵn các tiêu chí tìm phòng của bạn vào bộ nhớ rồi nhé! "
-            "Để thông tin phản hồi rõ ràng và không bị quá tải, Homigo sẽ hỗ trợ bạn giải quyết từng yêu cầu một. "
-            f"Bạn nhắn cho mình biết bạn muốn tìm danh sách phòng trọ trước hay muốn tư vấn về {skill_desc.lower()} trước nha?"
-        )
-    if has_patch and (analysis.referenced_room_rank is not None or analysis.intent == "room_followup"):
-        return (
-            f"Homigo thấy bạn vừa hỏi chi tiết về {rank_str}, vừa đưa thêm tiêu chí tìm phòng mới. "
-            "Mình đã lưu sẵn các tiêu chí mới của bạn vào bộ nhớ rồi nhé! Để tránh nhầm lẫn dữ liệu giữa phòng hiện tại và lượt tìm kiếm mới, "
-            f"bạn nhắn cho mình biết bạn muốn xem chi tiết {rank_str} trước hay chạy tìm kiếm phòng mới trước nha?"
-        )
-    return (
-        f"Homigo thấy bạn vừa muốn kiểm tra chi tiết {rank_str}, vừa muốn hỏi về {skill_desc.lower()}. "
-        "Để mình giải đáp sâu và chi tiết từng phần, bạn nhắn cho Homigo biết bạn muốn xem thông tin chi tiết của "
-        f"{rank_str} trước hay tư vấn {skill_desc.lower()} trước nhé!"
-    )
-
-
 def _build_revert_preferences(
     base_pref: UserPreferenceState,
     analysis: TurnAnalysis,
@@ -215,10 +180,15 @@ def _match_pending_ambiguous_candidate(
     user_text: str,
     patch_location: Optional[str],
     pending_cands: list[dict[str, Any]],
+    *,
+    selected_rank: Optional[int] = None,
 ) -> Optional[dict[str, Any]]:
-    """Khớp lựa chọn của user với 1 ứng viên trong danh sách ambiguous vừa hỏi (theo số nút UI 1..5 hoặc tên riêng)."""
+    """Khớp lựa chọn của user với 1 ứng viên trong danh sách ambiguous vừa hỏi (theo số thứ tự UI 1..5 hoặc tên riêng)."""
     if not pending_cands:
         return None
+
+    if isinstance(selected_rank, int) and 1 <= selected_rank <= len(pending_cands):
+        return pending_cands[selected_rank - 1]
 
     clean_u = norm_key(sanitize_user_text(user_text))
     # 1. Chọn trực tiếp theo chỉ số phương án UI (vd: '1', '2', ...)
@@ -272,6 +242,7 @@ def interpret_turn(
         tp = min(MAX_PAGINATION_PAGES, max(1, math.ceil(len(paged_pool) / ps)))
         page_info = f"Trang {cp}/{tp} (tổng {len(paged_pool)} phòng)"
     pending_loc_ctx = str(getattr(session, "pending_ambiguous_location", None) or "")
+    pending_cands = list(getattr(session, "pending_ambiguous_candidates", []) or [])
     try:
         analysis = analyze_turn(
             model,
@@ -286,6 +257,7 @@ def interpret_turn(
             recent_user_turns=recent_user_turns,
             page_info=page_info,
             pending_location=pending_loc_ctx,
+            pending_candidates=pending_cands,
         )
     except LLMQuotaExceededError:
         logger.warning("interpret_turn: LLM cạn Quota (429 RESOURCE_EXHAUSTED), kích hoạt phản hồi cảnh báo Quota trực tiếp.")
@@ -392,6 +364,25 @@ def interpret_turn(
                 pending_tasks=multi_tasks[1:],
             )
 
+    # 1.7) Nếu đang chờ người dùng chọn ứng viên địa điểm trùng tên (ambiguous) mà NLU nhầm thành room_followup/smalltalk
+    is_pivot = bool(getattr(analysis, "is_location_pivot", False))
+    pending_selected_rank = (
+        analysis.referenced_room_rank
+        if (intent == "room_followup" and not rooms and not paged_pool)
+        else None
+    )
+    if pending_cands and not is_pivot and intent in ("room_followup", "smalltalk"):
+        prematched_cand = _match_pending_ambiguous_candidate(
+            user_text,
+            analysis.patch.location_text,
+            pending_cands,
+            selected_rank=pending_selected_rank,
+        )
+        if prematched_cand is not None:
+            intent = "refine_search"
+            analysis.intent = "refine_search"
+            analysis.referenced_room_rank = None
+
     # 2) Hỏi tiếp về phòng đã đề xuất
     if intent == "room_followup" and not multi_tasks:
         if not rooms and not paged_pool:
@@ -461,16 +452,24 @@ def interpret_turn(
         pref = _build_revert_preferences(base_pref, analysis, pref0)
         explanations.append("đã quay lại tiêu chí trước đó theo yêu cầu")
     else:
-        pref = apply_patch(base_pref, analysis.patch)
-        mult = apply_priorities(mult0, analysis.priorities, reset=analysis.reset_priorities)
+        if intent == "new_search" and (not analysis.patch.is_empty() or analysis.reset_priorities):
+            base_pref = UserPreferenceState()
+            pref = apply_patch(base_pref, analysis.patch)
+            mult = apply_priorities(mult0, analysis.priorities, reset=True)
+        else:
+            pref = apply_patch(base_pref, analysis.patch)
+            mult = apply_priorities(mult0, analysis.priorities, reset=analysis.reset_priorities)
 
         # Kết hợp lại với địa danh đang hỏi dở (ambiguous) nếu lượt này user chọn 1 ứng viên hoặc trả lời ngắn quận/tỉnh/cơ sở
         pending_loc = getattr(session, "pending_ambiguous_location", None)
-        pending_cands = list(getattr(session, "pending_ambiguous_candidates", []) or [])
-        is_pivot = bool(getattr(analysis, "is_location_pivot", False))
         matched_cand = (
-            _match_pending_ambiguous_candidate(user_text, analysis.patch.location_text, pending_cands)
-            if (pending_cands and not is_pivot)
+            _match_pending_ambiguous_candidate(
+                user_text,
+                analysis.patch.location_text,
+                pending_cands,
+                selected_rank=pending_selected_rank,
+            )
+            if (pending_cands and not is_pivot and intent != "new_search")
             else None
         )
         if matched_cand is not None:
@@ -486,7 +485,7 @@ def interpret_turn(
             else:
                 pref.set_location(cand_name, kind="admin" if matched_cand.get("level") else None)
                 explanations.append(f"chọn ứng viên '{cand_name}' từ danh sách gợi ý")
-        elif pending_loc and not is_pivot:
+        elif pending_loc and not is_pivot and intent != "new_search":
             new_loc = (analysis.patch.location_text or "").strip()
             loc_region = (analysis.patch.location_region or "").strip()
             if new_loc and norm_key(pending_loc) not in norm_key(new_loc):
@@ -507,29 +506,12 @@ def interpret_turn(
         if pref.has_point:
             is_vague_loc = False
         else:
-            # Nếu LLM lỡ đánh nhầm địa danh có tên riêng (vd 'KCN Amata Biên Hòa') là location_is_vague -> giải cứu sang tìm kiếm ngay
             patch_loc = (analysis.patch.location_text or "").strip()
-            if patch_loc and (
-                lookup_local_poi_candidates(patch_loc, analysis.patch.location_region)
-                or analysis.patch.location_kind == "place"
-            ):
-                pref.set_location(patch_loc, kind=analysis.patch.location_kind or "place")
+            if patch_loc and analysis.patch.location_kind == "place":
+                pref.set_location(patch_loc, kind="place")
                 is_vague_loc = False
-            elif pref.location_text and (
-                lookup_local_poi_candidates(pref.location_text, analysis.patch.location_region)
-                or analysis.patch.location_kind == "place"
-            ):
+            elif pref.location_text and analysis.patch.location_kind == "place":
                 is_vague_loc = False
-            else:
-                matched_poi = find_poi_in_text(user_text, analysis.patch.location_region)
-                if matched_poi:
-                    pref.set_location(matched_poi, kind="place")
-                    is_vague_loc = False
-                elif analysis.patch.vague_category and lookup_local_poi_candidates(
-                    analysis.patch.vague_category, analysis.patch.location_region
-                ):
-                    pref.set_location(analysis.patch.vague_category, kind="place")
-                    is_vague_loc = False
 
     vague_info = None
     if is_vague_loc:

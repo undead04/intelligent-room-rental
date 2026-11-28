@@ -12,7 +12,7 @@ Các đặc điểm chính:
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
@@ -72,6 +72,11 @@ _RANK_TEXTS = {1: "Top 1 - Tối ưu nhất", 2: "Top 2 - Đề xuất", 3: "Top
 
 def rank_text(rank: int) -> str:
     return _RANK_TEXTS.get(rank, f"Top {rank}")
+
+
+def renumber(rooms: Sequence["RoomItem"]) -> list["RoomItem"]:
+    """Đánh lại hạng 1..n (trả bản sao, không sửa danh sách gốc)."""
+    return [r.model_copy(update={"rank": i, "rankText": rank_text(i)}) for i, r in enumerate(rooms, 1)]
 
 
 def _room_type_from_listing(obj: Any) -> Optional[RoomType]:

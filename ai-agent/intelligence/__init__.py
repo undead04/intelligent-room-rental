@@ -1,16 +1,18 @@
 """Module Trí tuệ (Intelligence): NLU, Dynamic MCDM Intent Weights, Decision Insights & Advice."""
 
-from intelligence.decision import (
+from intelligence.advice import (
     ADVICE_RULES,
-    DEFAULT_CHECKLIST,
-    FACTOR_VN,
     MAX_FIELD_CHARS,
     Advice,
+    generate_advice,
+    render_advice,
+)
+from intelligence.insights import (
+    DEFAULT_CHECKLIST,
+    FACTOR_VN,
     build_decision_insights,
     fmt_money_short,
-    generate_advice,
     price_trade_off,
-    render_advice,
     room_lines,
 )
 from intelligence.intent_weights import (

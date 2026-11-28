@@ -26,16 +26,11 @@ from tools.registry import (
     ALL_TOOLS,
     DETAIL_TOOLS,
     RETRIEVAL_TOOLS,
-    TOOL_SCOPES,
-    get_tools_for_scope,
 )
-
-get_http_client = get_client
 
 __all__ = [
     # http
     "get_client",
-    "get_http_client",
     "set_client",
     "unwrap_response",
     # housing tools
@@ -56,8 +51,6 @@ __all__ = [
     "DETAIL_TOOLS",
     "ADVISORY_TOOLS",
     "ALL_TOOLS",
-    "TOOL_SCOPES",
-    "get_tools_for_scope",
     # skills discovery
     "SkillMetadata",
     "discover_housing_skills",

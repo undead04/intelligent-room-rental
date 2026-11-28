@@ -17,7 +17,11 @@ from utils.text import extract_message_text
 logger = logging.getLogger(__name__)
 
 MARKET_PRICE_SKILL_SLUG = "market-price-advisor"
-SORRY = "Xin lỗi bạn, Homigo chưa tra cứu được cẩm nang tư vấn này lúc này. Bạn thử hỏi lại sau ít phút, hoặc cho Homigo biết nhu cầu tìm phòng của bạn nhé!"
+SORRY = (
+    "Xin lỗi bạn, Homigo chưa tra cứu được cẩm nang tư vấn này lúc này.\n\n"
+    "- Bạn thử hỏi lại sau ít phút.\n"
+    "- Hoặc cho mình biết nhu cầu **tìm phòng trọ** của bạn nhé!"
+)
 MAX_GUIDE_CHARS = 6000
 MAX_REF_CHARS = 3000
 
@@ -186,8 +190,9 @@ def _query_market_stats_for_location(
             )
             return f"<market_stats>\n{msg}\n</market_stats>\n\n", msg, "ambiguous", names
         msg = (
-            f"Hiện Homigo chưa lấy được dữ liệu thống kê giá thực tế cho khu vực '{loc_text}'. "
-            "Bạn thử nêu rõ tên Quận/Huyện kèm Tỉnh/Thành phố (ví dụ: 'Quận Gò Vấp, TP.HCM') hoặc hỏi khu vực khác nhé!"
+            f"📊 Hiện mình chưa lấy được dữ liệu thống kê giá thực tế cho khu vực **{loc_text}**.\n\n"
+            "- Bạn thử nêu rõ tên **Quận/Huyện** kèm **Tỉnh/Thành phố** (ví dụ: *Quận Gò Vấp, TP.HCM*).\n"
+            "- Hoặc hỏi một khu vực khác để mình tra cứu giúp bạn nhé!"
         )
         return f"<market_stats>\n{msg}\n</market_stats>\n\n", msg, "not_found", []
 
@@ -197,7 +202,7 @@ def _query_market_stats_for_location(
     ):
         resolved_loc = stats_res.get("location") or loc_text
         msg = (
-            f"Hiện tại hệ thống chưa có tin đăng phòng trọ đang hoạt động có dữ liệu giá tại khu vực {resolved_loc} "
+            f"📊 Hiện tại hệ thống chưa có tin đăng phòng trọ đang hoạt động có dữ liệu giá tại khu vực **{resolved_loc}** "
             "để tính mức giá trung bình."
         )
         return f"<market_stats>\n{msg}\n</market_stats>\n\n", msg, "empty", []
@@ -221,8 +226,9 @@ def _load_market_context_for_advisory(
         if allow_autonomous_tool:
             return "", "", None
         msg = (
-            "Bạn muốn tra cứu mặt bằng giá phòng trọ ở quận/huyện hay tỉnh/thành phố nào "
-            "(ví dụ: Gò Vấp, Quận 7, Thủ Đức, Hà Nội)? Mình sẽ tra số liệu thực tế giúp bạn ngay!"
+            "Bạn muốn tra cứu **mặt bằng giá phòng trọ** ở quận/huyện hay tỉnh/thành phố nào?\n\n"
+            "- Ví dụ: **Gò Vấp**, **Quận 7**, **Thủ Đức**, **Hà Nội**\n\n"
+            "Mình sẽ tra số liệu thực tế giúp bạn ngay!"
         )
         if allow_early_return:
             return "", msg, _finish_advisory_step(state, msg, needs_clarify=True)
@@ -253,6 +259,35 @@ def _load_market_context_for_advisory(
     return market_ctx_block, market_fallback, None
 
 
+def _extract_cached_market_evidence(state: dict[str, Any]) -> tuple[str, str]:
+    """Tái sử dụng `<market_stats>` đã truy xuất ở lần đầu khi `verify_node` yêu cầu retry, tránh gọi lại tool."""
+    if int(state.get("answer_retry_count") or 0) <= 0:
+        return "", ""
+    prior_evidence = state.get("tool_evidence") or []
+    ctx_parts: list[str] = []
+    fallback_text = ""
+    for item in prior_evidence:
+        if not isinstance(item, str):
+            continue
+        s = item.strip()
+        if "<market_stats>" in s and "</market_stats>" in s:
+            ctx_parts.append(s)
+        elif s.startswith("📊") and not fallback_text:
+            fallback_text = s
+    if not ctx_parts:
+        return "", ""
+    return "\n\n".join(ctx_parts) + "\n\n", fallback_text
+
+
+def _format_retry_block(state: dict[str, Any]) -> str:
+    """Đóng gói danh sách lỗi `answer_issues` từ `verify_node` thành khối `<previous_attempt_issues>`."""
+    issues = [str(i).strip() for i in (state.get("answer_issues") or []) if str(i).strip()]
+    if not issues:
+        return ""
+    bullets = "\n".join(f"- {i}" for i in issues)
+    return f"\n\n<previous_attempt_issues>\nLần trả lời trước có các lỗi sau, hãy sửa đúng các lỗi này:\n{bullets}\n</previous_attempt_issues>"
+
+
 def _invoke_advisory_with_market_tool(
     deps: Deps,
     trace: Any,
@@ -261,6 +296,7 @@ def _invoke_advisory_with_market_tool(
     hist: list[Any],
     query: str,
     evidence: list[str],
+    retry_block: str = "",
 ) -> tuple[str, str]:
     """Cho phép LLM chủ động gọi `get_market_price_stats` khi NLU chưa trích được `location_text`."""
     tool_fallbacks: list[str] = []
@@ -285,7 +321,7 @@ def _invoke_advisory_with_market_tool(
     for m in hist:
         txt = extract_message_text(m)
         lc_msgs.append(HumanMessage(content=txt) if getattr(m, "type", "") == "human" else AIMessage(content=txt))
-    lc_msgs.append(HumanMessage(content=f"<user_message>\n{query}\n</user_message>"))
+    lc_msgs.append(HumanMessage(content=f"<user_message>\n{query}\n</user_message>{retry_block}"))
 
     bound = model.bind_tools([_scoped_market_tool])
     ai_msg = traced_call(
@@ -365,21 +401,29 @@ def make_advisory_node(deps: Deps):
         market_ctx_block = ""
         market_fallback = ""
         if MARKET_PRICE_SKILL_SLUG in slugs:
-            market_ctx_block, market_fallback, early_step = _load_market_context_for_advisory(
-                deps,
-                trace,
-                state,
-                allow_early_return=not is_multi_skill,
-                allow_autonomous_tool=allow_auto_tool,
-            )
-            if early_step is not None:
-                early_step["tool_evidence"] = [*evidence, *(early_step.get("tool_evidence") or [])]
-                early_step["reused_cached_skills"] = reused_skills
-                return early_step
-            if market_ctx_block:
+            cached_ctx, cached_fb = _extract_cached_market_evidence(state)
+            if cached_ctx:
+                market_ctx_block = cached_ctx
+                market_fallback = cached_fb
                 evidence.append(market_ctx_block)
-            if market_fallback:
-                evidence.append(market_fallback)
+                if market_fallback:
+                    evidence.append(market_fallback)
+            else:
+                market_ctx_block, market_fallback, early_step = _load_market_context_for_advisory(
+                    deps,
+                    trace,
+                    state,
+                    allow_early_return=not is_multi_skill,
+                    allow_autonomous_tool=allow_auto_tool,
+                )
+                if early_step is not None:
+                    early_step["tool_evidence"] = [*evidence, *(early_step.get("tool_evidence") or [])]
+                    early_step["reused_cached_skills"] = reused_skills
+                    return early_step
+                if market_ctx_block:
+                    evidence.append(market_ctx_block)
+                if market_fallback:
+                    evidence.append(market_fallback)
 
         if not loaded_guides or model is None:
             return _finish_advisory_step(state, market_fallback or SORRY, evidence=evidence, reused_cached_skills=reused_skills)
@@ -400,6 +444,7 @@ def make_advisory_node(deps: Deps):
             if session is not None and hasattr(session, "compact_history_as_messages")
             else (session.history_as_messages(window=4) if session is not None and hasattr(session, "history_as_messages") else [])
         )
+        retry_block = _format_retry_block(state)
         need_auto_market_tool = (
             MARKET_PRICE_SKILL_SLUG in slugs
             and not market_ctx_block
@@ -408,7 +453,7 @@ def make_advisory_node(deps: Deps):
         try:
             if need_auto_market_tool:
                 text, tool_fb = _invoke_advisory_with_market_tool(
-                    deps, trace, model, system, hist, query, evidence
+                    deps, trace, model, system, hist, query, evidence, retry_block=retry_block
                 )
                 if tool_fb and not market_fallback:
                     market_fallback = tool_fb
@@ -417,7 +462,7 @@ def make_advisory_node(deps: Deps):
                 for m in hist:
                     role = "human" if getattr(m, "type", "") == "human" else "ai"
                     msgs.append((role, extract_message_text(m)))
-                msgs.append(("human", f"{market_ctx_block}<user_message>\n{query}\n</user_message>"))
+                msgs.append(("human", f"{market_ctx_block}<user_message>\n{query}\n</user_message>{retry_block}"))
                 reply = traced_call(
                     trace,
                     lambda: model.invoke(msgs),

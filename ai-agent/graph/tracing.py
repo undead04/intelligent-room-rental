@@ -19,7 +19,6 @@ import time
 import uuid
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional, Union
 
 from langchain_core.callbacks import BaseCallbackHandler

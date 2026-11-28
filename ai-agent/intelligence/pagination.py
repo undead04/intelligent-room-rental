@@ -153,11 +153,11 @@ def plan_page_navigation(
         if req_page > total_pages:
             msg = (
                 f"Hiện tại chỉ có tổng cộng **{len(paged_pool)} phòng** (**{total_pages} trang**) phù hợp với bộ lọc của bạn "
-                f"(bạn đang xem đến hết Trang {cur_page}/{total_pages}). "
-                "Nếu chưa chọn được phòng ưng ý, bạn có thể nhắn mình nới nhẹ ngân sách, bán kính hoặc bỏ bớt tiện ích bắt buộc để tìm thêm nhé!"
+                f"(bạn đang xem đến hết **Trang {cur_page}/{total_pages}**).\n\n"
+                "- Nếu chưa chọn được phòng ưng ý, bạn có thể nhắn mình **nới nhẹ ngân sách**, **mở rộng bán kính**, hoặc **bỏ bớt tiện ích bắt buộc** để tìm thêm nhé!"
             )
         else:
-            msg = f"Bạn đang ở **Trang 1/{total_pages}** rồi, không thể lùi về trang trước đó nữa."
+            msg = f"📄 Bạn đang ở **Trang 1/{total_pages}** rồi, không thể lùi về trang trước đó nữa."
         return {
             "intent": "page_navigation",
             "direct_reply": True,
@@ -183,8 +183,8 @@ def plan_page_navigation(
             "semantic_query": None,
             "needs_clarification": True,
             "final_text": (
-                "Hiện tại chưa có danh sách phòng nào trong phiên để chuyển trang. "
-                "Bạn hãy cho Homigo biết khu vực và ngân sách muốn tìm phòng trước nhé!"
+                "📄 Hiện tại **chưa có danh sách phòng** nào trong phiên để chuyển trang.\n\n"
+                "- Bạn hãy cho mình biết **khu vực** và **ngân sách** muốn tìm phòng trước nhé!"
             ),
         }
     return None

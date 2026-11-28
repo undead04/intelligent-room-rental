@@ -182,25 +182,7 @@ def test_infer_region_from_text_and_preference():
 
 
 
-def test_university_poi_lookup_0ms():
-    from tools.location_service import lookup_university_poi
-
-    poi_uit = lookup_university_poi("gần trường UIT")
-    assert poi_uit is not None
-    assert poi_uit["lat"] == 10.87 and poi_uit["lng"] == 106.8
-    assert poi_uit["short_name"] == "UIT"
-
-    poi_hust = lookup_university_poi("ĐH Bách Khoa Hà Nội")
-    assert poi_hust is not None
-    assert poi_hust["short_name"] == "HUST"
-
-    called = []
-    r = resolve_location("UIT", "place", FakeDB(), lambda q, h: called.append(q))
-    assert r.kind == "point" and r.lat == 10.87 and r.lng == 106.8
-    assert called == []
-
-
-def test_expanded_poi_six_regions_and_ambiguous_poi_0ms():
+def test_six_regions_inference_and_direct_geocode():
     from tools.location_service import infer_region_from_preference
 
     # Kiểm tra 6 vùng & city_id Đồng Nai (75), Cần Thơ (92)
@@ -214,53 +196,16 @@ def test_expanded_poi_six_regions_and_ambiguous_poi_0ms():
     assert infer_region_from_location_text("Biên Hòa") == "Đồng Nai"
     assert infer_region_from_location_text("Ninh Kiều") == "Cần Thơ"
 
-    # POI mới cho các vùng hỗ trợ (KCN, Metro, Bệnh viện, Bến xe) đều phải 0 ms / 0 geocode
+    # Mọi địa điểm 'place' (kể cả 'UIT') đi trực tiếp qua Backend geocode (không dùng từ điển POI cục bộ)
     called = []
-    for query in ("KCN Amata", "ĐH Cần Thơ", "VSIP 1", "Ga Metro Suối Tiên", "Bến xe Mỹ Đình", "KCN Hòa Khánh"):
-        res = resolve_location(query, None, FakeDB(), lambda q, h: called.append(q))
-        assert res.kind == "point" and res.lat is not None and res.lng is not None, f"POI miss cho {query}"
-    assert called == []
-
-    # Địa điểm có nhiều cụm >500m (Bến xe Miền Đông cũ vs mới) -> ambiguous
-    res_ambig = resolve_location("gần bến xe miền đông", "place", FakeDB(), lambda q, h: called.append(q))
-    assert res_ambig.kind == "ambiguous" and res_ambig.level == "place"
-    assert len(res_ambig.candidates) >= 2
-    assert called == []
-
-    # Chỉ định rõ 'cũ' / 'mới' -> resolved 1 điểm duy nhất
-    res_exact = resolve_location("bến xe miền đông mới", "place", FakeDB(), lambda q, h: called.append(q))
-    assert res_exact.kind == "point"
+    res_uit = resolve_location("UIT", "place", FakeDB(), lambda q, h: called.append((q, h)) or {"lat": 10.87, "lng": 106.8})
+    assert res_uit.kind == "point" and res_uit.lat == 10.87 and res_uit.lng == 106.8
+    assert called == [("UIT", None)]
 
     # Địa giới hành chính chưa có trong DB vẫn giữ nguyên contract admin_not_found
+    called.clear()
     res_missing = resolve_location("Quảng Ngãi", "admin", FakeDB(), lambda q, h: called.append(q))
     assert res_missing.kind == "admin_not_found" and called == []
-
-
-def test_broad_area_defers_to_geocode_and_poi_dict_can_be_disabled(monkeypatch):
-    from tools.location_service import find_poi_in_text
-
-    # Khu đô thị / khu vực rộng (Làng Đại học, Phú Mỹ Hưng...) không hardcode trong POI dict -> đi qua geocode (Goong Places)
-    called = []
-    res_broad = resolve_location(
-        "Làng Đại học Hồ Chí Minh",
-        None,
-        FakeDB(),
-        lambda q, h: called.append(q) or {"lat": 10.8758, "lng": 106.8015},
-    )
-    assert res_broad.kind == "point" and res_broad.lat == 10.8758
-    assert called == ["Làng Đại học Hồ Chí Minh"]
-
-    # Tắt POI cục bộ qua HOMIGO_USE_LOCAL_POI=false -> mọi địa điểm đều đi qua Backend Goong/Nominatim
-    called.clear()
-    monkeypatch.setenv("HOMIGO_USE_LOCAL_POI", "false")
-    res_no_poi = resolve_location("UIT", "place", FakeDB(), lambda q, h: called.append(q) or {"lat": 10.87, "lng": 106.8})
-    assert res_no_poi.kind == "point" and called == ["UIT"]
-    monkeypatch.delenv("HOMIGO_USE_LOCAL_POI", raising=False)
-
-    # find_poi_in_text vẫn giải cứu KCN Amata Biên Hòa và giữ nguyên None cho câu mơ hồ chung chung
-    assert find_poi_in_text("Tìm trọ gần KCN Amata Biên Hòa dưới 3tr") == "KCN Amata Biên Hòa"
-    assert find_poi_in_text("Tìm phòng gần khu công nghiệp ở Bình Dương") is None
-    assert find_poi_in_text("Tìm trọ gần trường đại học") is None
 
 
 # ---------------- resolve_location_with_retry ----------------

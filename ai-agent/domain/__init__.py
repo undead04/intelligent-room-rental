@@ -14,10 +14,6 @@ from domain.enums import (
     Amenity,
     RoomType,
 )
-from domain.filters import (
-    drop_excluded_room_types,
-    renumber,
-)
 from domain.schemas import (
     AgentResponse,
     DecisionInsight,
@@ -28,6 +24,7 @@ from domain.schemas import (
     UserPreferenceState,
     format_vnd_million,
     rank_text,
+    renumber,
 )
 
 __all__ = [
@@ -41,6 +38,7 @@ __all__ = [
     "AgentResponse",
     "format_vnd_million",
     "rank_text",
+    "renumber",
     # enums
     "Amenity",
     "RoomType",
@@ -53,7 +51,4 @@ __all__ = [
     "BudgetProposal",
     "propose_budget",
     "fetch_market_stats",
-    # filters
-    "renumber",
-    "drop_excluded_room_types",
 ]
