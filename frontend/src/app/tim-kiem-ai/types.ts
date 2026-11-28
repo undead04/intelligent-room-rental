@@ -1,16 +1,12 @@
 import type {
-  DecisionInsight,
   RoomItem,
-  TradeOffAnalysis,
   UserPreferenceState,
   AgentResponse,
   AgentTraceEvent,
 } from "@/types/dto/agent";
 
 export type {
-  DecisionInsight,
   RoomItem,
-  TradeOffAnalysis,
   UserPreferenceState,
   AgentResponse,
   AgentTraceEvent,

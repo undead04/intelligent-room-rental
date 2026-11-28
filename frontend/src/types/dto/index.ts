@@ -17,10 +17,8 @@ export type {
   AgentChatRequest,
   AgentResponse,
   AgentTraceEvent,
-  DecisionInsight,
   RoomItem,
   SessionRoomsPageResponse,
-  TradeOffAnalysis,
   UserPreferenceState,
 } from "./agent";
 

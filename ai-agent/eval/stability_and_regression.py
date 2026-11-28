@@ -459,11 +459,14 @@ def evaluate_single_case_run(
             failure_reasons.append(f"Trace không chấm được trajectory: {list(traj_grade.gradability_errors)}")
         if not traj_grade.sufficient_required_steps:
             failure_reasons.append(
-                f"Trajectory thiếu bước/tham số bắt buộc: steps={list(traj_grade.missing_required_steps)}, args={list(traj_grade.missing_arg_details)}"
+                f"Trajectory thiếu bước/tham số/node bắt buộc: steps={list(traj_grade.missing_required_steps)}, "
+                f"args={list(traj_grade.missing_arg_details)}, nodes={list(traj_grade.missing_required_nodes)}"
             )
         if not traj_grade.no_forbidden_or_redundant_steps:
             failure_reasons.append(
-                f"Trajectory có bước cấm/thừa: forbidden={list(traj_grade.forbidden_violations)}, redundant={list(traj_grade.redundant_steps)}"
+                f"Trajectory vi phạm bước cấm/thừa/retry: forbidden_tools={list(traj_grade.forbidden_violations)}, "
+                f"redundant_tools={list(traj_grade.redundant_steps)}, forbidden_nodes={list(traj_grade.forbidden_node_violations)}, "
+                f"redundant_nodes={list(traj_grade.redundant_node_visits)}, verify_retries={list(traj_grade.verify_retry_violations)}"
             )
 
     overall_passed = bool(state_ok and dod_ok and traj_grade.passed)
@@ -543,6 +546,15 @@ def _extract_comparable_steps(
                 "passed": ev.get("passed"),
                 "next_decision": ev.get("next_decision"),
                 "failures": ev.get("failures"),
+            })
+        elif t == "node_executed":
+            steps.append({
+                "kind": "node_executed",
+                "seq": ev.get("seq"),
+                "node": ev.get("node"),
+                "status": ev.get("status"),
+                "output": ev.get("output_summary"),
+                "error": ev.get("error"),
             })
 
     return steps, run_id, case_id, list(dict.fromkeys(missing_meta))

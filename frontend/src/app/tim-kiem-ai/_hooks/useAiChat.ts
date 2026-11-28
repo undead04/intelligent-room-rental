@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { ChatMessage, DecisionInsight, RoomItem, UserPreferenceState } from "@/app/tim-kiem-ai/types";
+import type { ChatMessage, RoomItem, UserPreferenceState } from "@/app/tim-kiem-ai/types";
 import {
   DEFAULT_ROOM_ID,
   INITIAL_MESSAGES,
@@ -24,7 +24,6 @@ export function useAiChat() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [totalRooms, setTotalRooms] = useState(0);
-  const [insights, setInsights] = useState<DecisionInsight | null>(null);
   const [preferences, setPreferences] = useState<UserPreferenceState | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<string>(DEFAULT_ROOM_ID);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -43,7 +42,6 @@ export function useAiChat() {
           if (typeof parsed.currentPage === "number" && parsed.currentPage > 0) setCurrentPage(parsed.currentPage);
           if (typeof parsed.totalPages === "number" && parsed.totalPages >= 0) setTotalPages(parsed.totalPages);
           if (typeof parsed.totalRooms === "number" && parsed.totalRooms >= 0) setTotalRooms(parsed.totalRooms);
-          if (parsed.insights) setInsights(parsed.insights);
           if (parsed.preferences) setPreferences(parsed.preferences);
           if (parsed.selectedRoomId) setSelectedRoomId(parsed.selectedRoomId);
           if (parsed.sessionId) setSessionId(parsed.sessionId);
@@ -70,7 +68,6 @@ export function useAiChat() {
             currentPage,
             totalPages,
             totalRooms,
-            insights,
             preferences,
             selectedRoomId,
             sessionId,
@@ -80,7 +77,7 @@ export function useAiChat() {
         console.warn("Could not persist AI chat session", e);
       }
     }
-  }, [messages, rooms, currentPage, totalPages, totalRooms, insights, preferences, selectedRoomId, sessionId, isHydrated]);
+  }, [messages, rooms, currentPage, totalPages, totalRooms, preferences, selectedRoomId, sessionId, isHydrated]);
 
   // Xoá lịch sử phiên làm việc hiện tại để bắt đầu hội thoại mới
   const resetConversation = () => {
@@ -96,7 +93,6 @@ export function useAiChat() {
     setTotalPages(0);
     setTotalRooms(0);
     setIsPaging(false);
-    setInsights(null);
     setPreferences(null);
     setSelectedRoomId(DEFAULT_ROOM_ID);
     setSessionId(null);
@@ -116,9 +112,6 @@ export function useAiChat() {
       setCurrentPage(pageData.page);
       setTotalPages(pageData.total_pages);
       setTotalRooms(pageData.total_rooms);
-      if (pageData.insights) {
-        setInsights(pageData.insights);
-      }
       if (pageData.rooms && pageData.rooms.length > 0) {
         setSelectedRoomId(pageData.rooms[0].id);
       }
@@ -268,13 +261,8 @@ export function useAiChat() {
         setTotalPages(0);
         setTotalRooms(0);
         setSelectedRoomId(DEFAULT_ROOM_ID);
-        setInsights(null);
       }
       // Khi là lượt hỏi Kỹ năng chuyên sâu (Advisory), Hỏi làm rõ, hoặc Followup (searched !== true): giữ nguyên danh sách phòng và bản đồ hiện có
-
-      if (res.insights) {
-        setInsights(res.insights);
-      }
 
       if (res.current_preferences) {
         setPreferences(res.current_preferences);
@@ -402,7 +390,6 @@ export function useAiChat() {
     totalPages,
     totalRooms,
     goToPage,
-    insights,
     preferences,
     selectedRoomId,
     setSelectedRoomId,

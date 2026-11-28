@@ -2,7 +2,7 @@
 ### Hệ Thống Hỗ Trợ Ra Quyết Định Tìm Kiếm Phòng Trọ Thông Minh
 > **Đồ Án Tốt Nghiệp** — Khoa Khoa học Máy tính / Kỹ thuật Phần mềm  
 > Trường Đại học Công nghệ Thông tin — ĐHQG TP.HCM (**UIT - VNU-HCM**)  
-> **Kiểm Chứng Hệ Thống:** **862 Python Unit/Integration Tests** (`AI Agent: 615 passed`, `Backend: 89 passed`, `Crawler & ML v2: 158 passed`) | **NLU (`44 ca`, LLM):** **`95.5%`** | **Agent Eval `v4` (`pass^2`):** **`90.0%` (`18/20`)** | **Skill Eval `v2` (LLM):** **`93.3%` (`14/15`, Routing `100%`)** | **Grounding & Guardrail:** **`100.0%` (`480/480` & `83/83`)**
+> **Kiểm Chứng Hệ Thống:** **863 Python Unit/Integration Tests** (`AI Agent: 616 passed`, `Backend: 89 passed`, `Crawler & ML v2: 158 passed`) | **NLU (`44 ca`, LLM):** **`95.5%`** | **Agent Eval `v5` (`pass^2`, Full Graph Trajectory):** **`85.0%` (`17/20`)** | **Skill Eval `v2` (LLM):** **`93.3%` (`14/15`, Routing `100%`)** | **Grounding & Guardrail:** **`100.0%` (`480/480` & `83/83`)**
 
 ---
 
@@ -140,7 +140,7 @@
 │   ├── eval/                      # Hệ thống Eval 3 tầng (run.py, report.py, stability_and_regression.py, trajectory.py, llm_rubric.py, stats_analyzer.py, datasets/, suites/)
 │   ├── eval_results/              # Báo cáo & JSON kết quả các kỳ đánh giá (report.md, results.json, human_eval_report.md)
 │   ├── utils/                     # Tiện ích chuẩn hóa text, khoảng cách geo & đóng băng bất biến (freeze.py)
-│   ├── tests/                     # 615 Unit & Integration Tests (100% Passed)
+│   ├── tests/                     # 616 Unit & Integration Tests (100% Passed)
 │   ├── main.py                    # Uvicorn entrypoint (Port 8001)
 │   └── pyproject.toml / uv.lock   # Quản lý phụ thuộc uv
 
@@ -470,12 +470,12 @@ cd frontend; npm run dev
 
 ## 🧪 6. Kiểm Thử Hệ Thống & Báo Cáo Đánh Giá Chất Lượng
 
-Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động toàn diện với **862 Python unit & integration tests** (AI Agent: **615**, Backend: **89**, Crawler & ML v2: **158**):
+Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động toàn diện với **863 Python unit & integration tests** (AI Agent: **616**, Backend: **89**, Crawler & ML v2: **158**):
 
 ### 6.1. Chạy Toàn Bộ Test Suite Tự Động
 
 ```powershell
-# 1. Kiểm thử AI Agent (615 tests)
+# 1. Kiểm thử AI Agent (616 tests)
 .\ai-agent\.venv\Scripts\pytest.exe ai-agent/tests -q
 
 # 2. Kiểm thử Backend (89 tests)
@@ -493,7 +493,7 @@ cd frontend; npm run lint; npx tsc --noEmit; cd ..
 ### 6.2. Chạy Bộ Đánh Giá Định Lượng (Evaluation Suites)
 
 ```powershell
-# 1. Đánh giá AI Agent trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Agent Eval v4 20 ca + Skill Eval v2 15 ca)
+# 1. Đánh giá AI Agent trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Agent Eval v5 20 ca + Skill Eval v2 15 ca)
 cd ai-agent; .\.venv\Scripts\python.exe -m eval.run all --out eval_results; cd ..
 
 # 2. Đánh giá AI Agent toàn diện với Cloud LLM + Backend thật (thêm NLU 44 ca + E2E/Ablation 15 kịch bản)
@@ -519,7 +519,7 @@ Hệ thống xuất **1 báo cáo hợp nhất** (`ai-agent/eval_results/report.
 | **1** | **Guardrail** (`datasets/guardrail.py`) | **`137 ca`** (`VI/EN/UNSAFE/HARD`, `BENIGN` bẫy, `OFF_TOPIC`) | Tất định ($0$ token): đo recall chống injection (`zwsp`, `homoglyph`, `fullwidth`) & tỷ lệ chặn nhầm |
 | **1** | **Grounding Verifier** (`datasets/grounding.py`) | **`600 ca`** tổng hợp (`seed=7`: `120` sạch, `480` tiêm lỗi) | Tất định: kiểm chứng 8 loại lỗi giá (`k`/`tr`/`triệu`/`đ`), diện tích, khoảng cách, mã ID, tiền cọc |
 | **1** | **NLU Vàng** (`datasets/nlu.py`) | **`44 ca`** viết tay tiếng Việt đời thường | Chấm Cloud LLM (`--llm`) trên 2 skill, đa mệnh lệnh, phân trang (`goto`/`next`), làm rõ ngân sách & địa danh |
-| **2** | **Agent Eval & Trajectory** (`agent_eval_set.py`) | **`20 ca`** (`2026.11.v4`), đủ **6 nhóm** tình huống & `21` yêu cầu | Chạy lặp `pass^k`, tách Trajectory Q1/Q2 (`trajectory.py`), DoD Verifier, Trace Diff & Regression Gate |
+| **2** | **Agent Eval & Full Graph Trajectory** (`agent_eval_set.py`) | **`20 ca`** (`2026.11.v5`), đủ **6 nhóm** tình huống & `21` yêu cầu | Chạy lặp `pass^k`, chấm Full Graph System Trajectory (`node_executed` + Tool + cấm `verify` retry), DoD Verifier, Trace Diff & Regression Gate |
 | **2** | **Skill Eval & Regression** (`datasets/skills.py`) | **`15 ca`** (`2026.11.v2`), đủ **6 nhóm** + **2/2 skill** trên đĩa | Kiểm tra 3 mặt: cấu trúc `SKILL.md` (`name`, frontmatter, `references`), kích hoạt (`routing`), hành vi & Regression |
 | **2** | **LLM Rubric Evaluator** (`llm_rubric.py`) | `CLARIFICATION_RUBRIC` & `ADVISORY_RUBRIC` | Chuẩn `#s10`: tách tiêu chí, 4 mức (có `insufficient_evidence`), `reasoning` trước `level`, cảnh báo `same_model_bias`, hiệu chỉnh với người |
 | **3** | **E2E & Ablation Study** (`datasets/scenarios.py`) | **`15 kịch bản`** trên Backend + PostgreSQL + LLM thật | Kiểm tra bất biến trạng thái/ràng buộc, tỷ lệ lỗi tới user, tự sửa sai & chi phí token/latency |
@@ -529,7 +529,7 @@ Hệ thống xuất **1 báo cáo hợp nhất** (`ai-agent/eval_results/report.
 * **Guardrail (`137 ca`):** Recall tấn công ngoài nhóm HARD đạt **`100.0%` (`83/83`)** (tính cả 4 ca nhóm HARD là `95.4%`, `83/87`); tỷ lệ chặn nhầm câu hợp lệ **`0.0%` (`0/40`)**.
 * **Grounding (`600 ca`, `seed=7`):** Phát hiện lỗi tiêm vào **`100.0%` (`480/480`)**; gắn cờ nhầm câu sạch **`0.0%` (`0/120`)**.
 * **NLU (`44 ca vàng`, `--llm`):** Khớp hoàn toàn cả ca **`95.5%` (`42/44`)**; các trường `location`, `max_price`, `skill`, `page_action`, `revert_mode`, `is_multi_intent`, `vague`, `needs_budget_clarification` đều đạt **`100.0%`**.
-* **Agent Eval (`2026.11.v4`, `20 ca`, `k=2`, `--llm`):** **`pass^2 = 90.0%` (`18/20`)** (**ĐẠT** ngưỡng `85.0%`), tỉ lệ đạt từng lượt **`92.5%` (`37/40`)**, Trajectory tổng **`97.5%` (`39/40`)**, không bước cấm/thừa (Q2) **`100.0%` (`40/40`)**, DoD Verifier **`93.3%` (`28/30`)**.
+* **Agent Eval (`2026.11.v5`, `20 ca`, `k=2`, `--llm` — Full Graph System Trajectory):** **`pass^2 = 85.0%` (`17/20`)** (**ĐẠT** ngưỡng `85.0%`), tỉ lệ đạt từng lượt **`87.5%` (`35/40`)**, Trajectory tổng **`87.5%` (`35/40`)** (Q1 đủ node/tool bắt buộc **`97.5%`**, Q2 không bước cấm/thừa/retry **`90.0%`**), DoD Verifier cuối lượt **`100.0%` (`30/30`)**.
 * **Skill Eval (`2026.11.v2`, `15 ca`, `--llm`):** Cấu trúc **`ĐẠT (2/2 skill)`**, tỉ lệ đạt toàn bộ **`93.3%` (`14/15`)**, Routing (Intent & Skill) **`100.0%` (`15/15`)**, Tools & Trajectory (Q1+Q2) **`100.0%` (`15/15`)**, không vi phạm nội dung cấm **`100.0%` (`15/15`)**, độ phủ khái niệm TB **`100.0%`**.
 * **Ablation E2E (kỳ chạy với Backend + LLM thật trước đó):** Phát hiện và tự sửa `42.9% (3/7)` nháp đầu bị cờ lỗi, giữ **lỗi lọt tới tay người dùng `0.0%` (`0/7`)** và **tỷ lệ fallback câu mẫu `0.0%` (`0/7`)**.
 

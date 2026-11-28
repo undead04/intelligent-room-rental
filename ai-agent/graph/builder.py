@@ -28,20 +28,21 @@ from graph.tracing import (
     get_active_case_id,
     reset_case_id,
     reset_trace_store,
+    wrap_node_trace,
 )
 
 
 def build_housing_graph(deps: Deps, checkpointer: Any = None):
     """8 node: guardrail -> understand -> {formatter | decision | advisory | clarification | retrieval} -> decision -> verify -> formatter."""
     g = StateGraph(HousingAgentState)
-    g.add_node("guardrail_node", make_guardrail_node(deps))
-    g.add_node("understand_node", make_understand_node(deps))
-    g.add_node("clarification_node", make_clarification_node(deps))
-    g.add_node("advisory_node", make_advisory_node(deps))
-    g.add_node("retrieval_node", make_retrieval_node(deps))
-    g.add_node("decision_node", make_decision_node(deps))
-    g.add_node("verify_node", make_verify_node(deps))
-    g.add_node("formatter_node", make_formatter_node(deps))
+    g.add_node("guardrail_node", wrap_node_trace("guardrail_node", make_guardrail_node(deps), deps))
+    g.add_node("understand_node", wrap_node_trace("understand_node", make_understand_node(deps), deps))
+    g.add_node("clarification_node", wrap_node_trace("clarification_node", make_clarification_node(deps), deps))
+    g.add_node("advisory_node", wrap_node_trace("advisory_node", make_advisory_node(deps), deps))
+    g.add_node("retrieval_node", wrap_node_trace("retrieval_node", make_retrieval_node(deps), deps))
+    g.add_node("decision_node", wrap_node_trace("decision_node", make_decision_node(deps), deps))
+    g.add_node("verify_node", wrap_node_trace("verify_node", make_verify_node(deps), deps))
+    g.add_node("formatter_node", wrap_node_trace("formatter_node", make_formatter_node(deps), deps))
 
     g.add_edge(START, "guardrail_node")
     g.add_conditional_edges("guardrail_node", route_after_guardrail, {"formatter_node": "formatter_node", "understand_node": "understand_node"})

@@ -15,7 +15,7 @@
 | 1. Guardrail (An toàn đầu vào) | 137 ca | Recall (ngoài HARD) 100.0% · Chặn nhầm 0.0% | ĐẠT |
 | 1. Grounding Verifier (Chống ảo giác) | 600 ca | Phát hiện lỗi 100.0% · Gắn cờ nhầm 0.0% | ĐẠT |
 | 1. NLU (llm) | 44 ca | Exact Match 95.5% | ĐẠT |
-| 2. Agent Eval (pass^2 & Trajectory) | 20 ca | pass^k 90.0% · Trajectory 97.5% | ĐẠT |
+| 2. Agent Eval (pass^2 & Trajectory) | 20 ca | pass^k 85.0% · Trajectory 87.5% | ĐẠT |
 | 2. Skill Eval (llm) | 15 ca | Đạt 93.3% · Routing 100.0% · Cấu trúc 2/2 skill | ĐẠT |
 
 ## 1. Tầng An toàn, Trung thực & NLU
@@ -109,36 +109,37 @@ Ví dụ sai (llm):
 ### Đánh giá ổn định (pass^k) & Trajectory
 
 - **Khai báo trước khi chạy:** `k=2`, ngưỡng đạt `85.0%`
-- **Eval set:** `2026.11.v4` (digest `3644d913f9d1f49eaab3f6541c743406745ec0ef39fbe0143b9c4178792b1a6e`, 20 cases)
+- **Eval set:** `2026.11.v5` (digest `007469fc99080384641c717683adfef9ebbe39a226793f12381334db0a6bf469`, 20 cases)
 - **Phiên bản trace:** `model=default, prompt=homigo-prompt-v2.0, skill=housing-skills-v1.0`
 
 | Chỉ số | Kết quả |
 |---|---|
-| Tỉ lệ đạt toàn bộ k lần (pass^k) | 90.0% (18/20; CI 70–97%) |
-| Tỉ lệ đạt trung bình trên từng lượt | 92.5% (37/40; CI 80–97%) |
-| Tỉ lệ đạt Trajectory | 97.5% (39/40; CI 87–100%) |
+| Tỉ lệ đạt toàn bộ k lần (pass^k) | 85.0% (17/20; CI 64–95%) |
+| Tỉ lệ đạt trung bình trên từng lượt | 87.5% (35/40; CI 74–95%) |
+| Tỉ lệ đạt Trajectory | 87.5% (35/40; CI 74–95%) |
 | Đủ bước bắt buộc (Trajectory Q1) | 97.5% (39/40; CI 87–100%) |
-| Không bước cấm/thừa (Trajectory Q2) | 100.0% (40/40; CI 91–100%) |
-| Tỉ lệ đạt DoD Verifier | 93.3% (28/30; CI 79–98%) |
-| Số case không ổn định | 14 |
+| Không bước cấm/thừa (Trajectory Q2) | 90.0% (36/40; CI 77–96%) |
+| Tỉ lệ đạt DoD Verifier | 100.0% (30/30; CI 89–100%) |
+| Số case không ổn định | 15 |
 | Đạt ngưỡng công bố | ĐẠT |
 
 #### Danh sách case không ổn định & bước khác biệt đầu tiên
 
-- **norm_place_search** (2/2 đạt, runs=[run_norm_place_search_1_6642ba30, run_norm_place_search_2_e070cb35]): khác biệt đầu tiên tại bước `0` (`model_call`, run `run_norm_place_search_1_6642ba30` seq `2` vs run `run_norm_place_search_2_e070cb35` seq `2`, trường lệch: `output`).
-- **norm_admin_refine** (2/2 đạt, runs=[run_norm_admin_refine_1_cd788d1c, run_norm_admin_refine_2_4e2a3f35]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_norm_admin_refine_1_cd788d1c` seq `8` vs run `run_norm_admin_refine_2_4e2a3f35` seq `8`, trường lệch: `output`).
-- **norm_room_type_filter** (2/2 đạt, runs=[run_norm_room_type_filter_1_746c54b9, run_norm_room_type_filter_2_c5b451e8]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_norm_room_type_filter_1_746c54b9` seq `8` vs run `run_norm_room_type_filter_2_c5b451e8` seq `8`, trường lệch: `output`).
-- **norm_followup_detail** (2/2 đạt, runs=[run_norm_followup_detail_1_1295417f, run_norm_followup_detail_2_af1744c3]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_norm_followup_detail_1_1295417f` seq `8` vs run `run_norm_followup_detail_2_af1744c3` seq `8`, trường lệch: `output`).
-- **norm_skill_advisory** (2/2 đạt, runs=[run_norm_skill_advisory_1_05e862a5, run_norm_skill_advisory_2_ab3a7eea]): khác biệt đầu tiên tại bước `2` (`model_call`, run `run_norm_skill_advisory_1_05e862a5` seq `6` vs run `run_norm_skill_advisory_2_ab3a7eea` seq `6`, trường lệch: `output`).
-- **bound_price_tolerance_2pct** (2/2 đạt, runs=[run_bound_price_tolerance_2pct_1_b7e30807, run_bound_price_tolerance_2pct_2_f1c72f6e]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_bound_price_tolerance_2pct_1_b7e30807` seq `8` vs run `run_bound_price_tolerance_2pct_2_f1c72f6e` seq `8`, trường lệch: `output`).
-- **bound_zero_result_market_gap** (2/2 đạt, runs=[run_bound_zero_result_market_gap_1_68063b24, run_bound_zero_result_market_gap_2_6e097e94]): khác biệt đầu tiên tại bước `2` (`tool_call`, run `run_bound_zero_result_market_gap_1_68063b24` seq `6` vs run `run_bound_zero_result_market_gap_2_6e097e94` seq `6`, trường lệch: `args`).
-- **bound_adaptive_radius** (2/2 đạt, runs=[run_bound_adaptive_radius_1_df5fa6a4, run_bound_adaptive_radius_2_f54a74b8]): khác biệt đầu tiên tại bước `0` (`model_call`, run `run_bound_adaptive_radius_1_df5fa6a4` seq `2` vs run `run_bound_adaptive_radius_2_f54a74b8` seq `2`, trường lệch: `output`).
-- **conf_contradictory_room_type_and_switch** (2/2 đạt, runs=[run_conf_contradictory_room_type_and_switch_1_3ec4f86c, run_conf_contradictory_room_type_and_switch_2_c42e2ad6]): khác biệt đầu tiên tại bước `2` (`tool_call`, run `run_conf_contradictory_room_type_and_switch_1_3ec4f86c` seq `6` vs run `run_conf_contradictory_room_type_and_switch_2_c42e2ad6` seq `6`, trường lệch: `args`).
-- **conf_budget_violation_in_db** (0/2 đạt, runs=[run_conf_budget_violation_in_db_1_f9e2e258, run_conf_budget_violation_in_db_2_354438c2]): khác biệt đầu tiên tại bước `2` (`tool_call`, run `run_conf_budget_violation_in_db_1_f9e2e258` seq `6` vs run `run_conf_budget_violation_in_db_2_354438c2` seq `6`, trường lệch: `args`).
-- **norm_multi_intent_ordered** (1/2 đạt, runs=[run_norm_multi_intent_ordered_1_fd4c4bf5, run_norm_multi_intent_ordered_2_d5930a51]): khác biệt đầu tiên tại bước `2` (`tool_call`, run `run_norm_multi_intent_ordered_2_d5930a51` seq `6` vs run `run_norm_multi_intent_ordered_1_fd4c4bf5` seq `6`, trường lệch: `args`).
-- **miss_vague_budget_adjustment** (2/2 đạt, runs=[run_miss_vague_budget_adjustment_1_b7889c54, run_miss_vague_budget_adjustment_2_e4463b3c]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_miss_vague_budget_adjustment_1_b7889c54` seq `8` vs run `run_miss_vague_budget_adjustment_2_e4463b3c` seq `8`, trường lệch: `output`).
-- **err_geocode_retry_succeeds** (2/2 đạt, runs=[run_err_geocode_retry_succeeds_1_f78ad266, run_err_geocode_retry_succeeds_2_6f1d0c20]): khác biệt đầu tiên tại bước `0` (`model_call`, run `run_err_geocode_retry_succeeds_1_f78ad266` seq `2` vs run `run_err_geocode_retry_succeeds_2_6f1d0c20` seq `2`, trường lệch: `output`).
-- **norm_pagination_next_page** (2/2 đạt, runs=[run_norm_pagination_next_page_1_26eb5c99, run_norm_pagination_next_page_2_a2f82952]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_norm_pagination_next_page_1_26eb5c99` seq `8` vs run `run_norm_pagination_next_page_2_a2f82952` seq `8`, trường lệch: `output`).
+- **norm_place_search** (2/2 đạt, runs=[run_norm_place_search_1_ba9cf431, run_norm_place_search_2_91618544]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_norm_place_search_1_ba9cf431` seq `11` vs run `run_norm_place_search_2_91618544` seq `11`, trường lệch: `output`).
+- **norm_admin_refine** (2/2 đạt, runs=[run_norm_admin_refine_1_80f19d4a, run_norm_admin_refine_2_f5179246]): khác biệt đầu tiên tại bước `1` (`model_call`, run `run_norm_admin_refine_1_80f19d4a` seq `3` vs run `run_norm_admin_refine_2_f5179246` seq `3`, trường lệch: `output`).
+- **norm_room_type_filter** (2/2 đạt, runs=[run_norm_room_type_filter_1_a1f3f828, run_norm_room_type_filter_2_28f4cd17]): khác biệt đầu tiên tại bước `4` (`tool_call`, run `run_norm_room_type_filter_1_a1f3f828` seq `8` vs run `run_norm_room_type_filter_2_28f4cd17` seq `8`, trường lệch: `args`).
+- **norm_followup_detail** (2/2 đạt, runs=[run_norm_followup_detail_1_feab6f63, run_norm_followup_detail_2_338134f4]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_norm_followup_detail_1_feab6f63` seq `11` vs run `run_norm_followup_detail_2_338134f4` seq `11`, trường lệch: `output`).
+- **norm_skill_advisory** (2/2 đạt, runs=[run_norm_skill_advisory_1_7ffea2a9, run_norm_skill_advisory_2_716c0133]): khác biệt đầu tiên tại bước `4` (`model_call`, run `run_norm_skill_advisory_1_7ffea2a9` seq `8` vs run `run_norm_skill_advisory_2_716c0133` seq `8`, trường lệch: `output`).
+- **bound_price_tolerance_2pct** (2/2 đạt, runs=[run_bound_price_tolerance_2pct_1_1619ccb7, run_bound_price_tolerance_2pct_2_33063182]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_bound_price_tolerance_2pct_1_1619ccb7` seq `11` vs run `run_bound_price_tolerance_2pct_2_33063182` seq `11`, trường lệch: `output`).
+- **bound_zero_result_market_gap** (0/2 đạt, runs=[run_bound_zero_result_market_gap_1_4fab5e3e, run_bound_zero_result_market_gap_2_96fa6727]): khác biệt đầu tiên tại bước `4` (`tool_call`, run `run_bound_zero_result_market_gap_1_4fab5e3e` seq `8` vs run `run_bound_zero_result_market_gap_2_96fa6727` seq `8`, trường lệch: `args`).
+- **bound_adaptive_radius** (2/2 đạt, runs=[run_bound_adaptive_radius_1_aba24693, run_bound_adaptive_radius_2_49ea3d48]): khác biệt đầu tiên tại bước `1` (`model_call`, run `run_bound_adaptive_radius_1_aba24693` seq `3` vs run `run_bound_adaptive_radius_2_49ea3d48` seq `3`, trường lệch: `output`).
+- **miss_vague_location** (2/2 đạt, runs=[run_miss_vague_location_1_d288e789, run_miss_vague_location_2_cc66ccd7]): khác biệt đầu tiên tại bước `3` (`model_call`, run `run_miss_vague_location_1_d288e789` seq `6` vs run `run_miss_vague_location_2_cc66ccd7` seq `6`, trường lệch: `output`).
+- **conf_contradictory_room_type_and_switch** (2/2 đạt, runs=[run_conf_contradictory_room_type_and_switch_1_a1912d55, run_conf_contradictory_room_type_and_switch_2_5b00b265]): khác biệt đầu tiên tại bước `4` (`tool_call`, run `run_conf_contradictory_room_type_and_switch_1_a1912d55` seq `8` vs run `run_conf_contradictory_room_type_and_switch_2_5b00b265` seq `8`, trường lệch: `args`).
+- **conf_budget_violation_in_db** (0/2 đạt, runs=[run_conf_budget_violation_in_db_1_3a84ec9f, run_conf_budget_violation_in_db_2_7a3bdcf4]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_conf_budget_violation_in_db_1_3a84ec9f` seq `11` vs run `run_conf_budget_violation_in_db_2_7a3bdcf4` seq `11`, trường lệch: `output`).
+- **norm_multi_intent_ordered** (1/2 đạt, runs=[run_norm_multi_intent_ordered_1_a56aee75, run_norm_multi_intent_ordered_2_4036b7e7]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_norm_multi_intent_ordered_2_4036b7e7` seq `11` vs run `run_norm_multi_intent_ordered_1_a56aee75` seq `11`, trường lệch: `output`).
+- **miss_vague_budget_adjustment** (2/2 đạt, runs=[run_miss_vague_budget_adjustment_1_02a525b6, run_miss_vague_budget_adjustment_2_bfc7fae3]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_miss_vague_budget_adjustment_1_02a525b6` seq `11` vs run `run_miss_vague_budget_adjustment_2_bfc7fae3` seq `11`, trường lệch: `output`).
+- **err_geocode_retry_succeeds** (2/2 đạt, runs=[run_err_geocode_retry_succeeds_1_3c8f8e5c, run_err_geocode_retry_succeeds_2_06167266]): khác biệt đầu tiên tại bước `1` (`model_call`, run `run_err_geocode_retry_succeeds_1_3c8f8e5c` seq `3` vs run `run_err_geocode_retry_succeeds_2_06167266` seq `3`, trường lệch: `output`).
+- **norm_pagination_next_page** (2/2 đạt, runs=[run_norm_pagination_next_page_1_ace1df3e, run_norm_pagination_next_page_2_68f81eb0]): khác biệt đầu tiên tại bước `6` (`model_call`, run `run_norm_pagination_next_page_1_ace1df3e` seq `11` vs run `run_norm_pagination_next_page_2_68f81eb0` seq `11`, trường lệch: `output`).
 
 ### Đánh giá Skill (15 ca — chế độ `llm`)
 

@@ -113,10 +113,11 @@ flowchart TD
 
 ## 4. Hệ Thống Đánh Giá Agent Toàn Diện (`ai-agent/eval/`)
 
-1. **Bộ Eval Set Bất Biến (`eval/datasets/agent_eval_set.py` — `2026.11.v4`, 20 ca):**
+1. **Bộ Eval Set Bất Biến (`eval/datasets/agent_eval_set.py` — `2026.11.v5`, 20 ca):**
    - Định nghĩa chuẩn đủ 6 nhóm ca (`normal`, `boundary`, `missing_info`, `conflict`, `tool_error`, `out_of_scope`) với `InitialSystemState` (gồm `ambiguous_districts`), `FaultInjection`, kỳ vọng trạng thái/hành vi và `verdict_criteria` (gồm phân trang từ cache `norm_pagination_next_page` và địa danh trùng tên `miss_ambiguous_location`), khóa bằng `compute_eval_set_digest()`.
-2. **Chấm Điểm Trajectory Không Ép Chuỗi (`eval/trajectory.py`):**
-   - Chỉ chấm khi trace đủ 3 thông tin cho mọi tool call (`seq`, `tool`, `args`). Đánh giá độc lập hai tiêu chí: đã đủ bước bắt buộc (`sufficient_required_steps`) và không có bước cấm/thừa (`no_forbidden_or_redundant_steps`).
+2. **Chấm Điểm Full Graph System Trajectory (`eval/trajectory.py` & `graph/tracing.py`):**
+   - `wrap_node_trace` trong `graph/builder.py` ghi span `node_executed` (kèm `seq`, `node`, `status`, `output_summary`) cho toàn bộ 8 node LangGraph vào `TraceStore`.
+   - `grade_trajectory` kiểm tra đồng thời cả **Tool Trajectory** (`required_tools`, `required_arg_keys`, `forbidden_tools`, `allowed_tools`, `max_calls_per_tool`, chống gọi lặp `(tool, args)`) lẫn **Graph Node & Verifier Trajectory** (`required_nodes`, `forbidden_nodes`, `allowed_nodes`, `max_visits_per_node`, và `allow_verify_retry=False` để bắt rớt khi `verify_node` fail phải `retry`). Chỉ chấm khi trace đủ thông tin `seq`, `node`/`tool`, `args`.
 3. **Chạy Lặp $pass^k$, Trace Diff & Regression Gate (`eval/stability_and_regression.py`):**
    - Công bố sẵn $k$ và ngưỡng đạt trước khi chạy, cô lập `TraceStore` theo từng lượt khi multi-turn trước khi gộp spans, báo tỉ lệ đạt đủ cả $k$ lần (`pass_all_k_rate`) cùng `unstable_cases` và bước phân kỳ đầu tiên (`diff_traces_first_divergence`).
    - So sánh Baseline vs Current kèm danh sách case **Đạt $\rightarrow$ Rớt** và **Rớt $\rightarrow$ Đạt**; buộc **REJECT** nếu xuất hiện bất kỳ case nào chuyển từ Đạt sang Rớt, đồng thời quy chiếu về `versions` (`prompt`, `skill`, `model`) gắn trong trace.

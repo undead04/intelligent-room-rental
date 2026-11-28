@@ -262,6 +262,7 @@ def grade_skill_response(
         spec = TrajectorySpec(
             required_tools=exp.expect_tools,
             forbidden_tools=exp.forbidden_tools,
+            allow_verify_retry=False,
         )
         traj_grade = grade_trajectory(trace_events, spec).to_dict()
         tools_ok = bool(traj_grade["passed"])

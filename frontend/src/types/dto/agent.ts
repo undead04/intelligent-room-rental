@@ -1,17 +1,3 @@
-export interface TradeOffAnalysis {
-  compared_with: string;
-  advantage: string;
-  disadvantage: string;
-}
-
-export interface DecisionInsight {
-  selected_top_1_id: string;
-  top_1_reason: string;
-  key_factors: string[];
-  trade_offs: TradeOffAnalysis[];
-  verification_checklist: string[];
-}
-
 export interface UserPreferenceState {
   location_text?: string;
   lat?: number;
@@ -162,7 +148,6 @@ export interface AgentResponse {
   page_size?: number;
   total_rooms?: number;
   total_pages?: number;
-  insights?: DecisionInsight | null;
   current_preferences?: UserPreferenceState | null;
   need_clarification?: boolean;
   follow_up_questions?: string[];
@@ -180,7 +165,6 @@ export interface SessionRoomsPageResponse {
   total_pages: number;
   has_prev: boolean;
   has_next: boolean;
-  insights?: DecisionInsight | null;
 }
 
 export interface AgentChatRequest {

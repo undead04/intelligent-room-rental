@@ -487,6 +487,81 @@ def emit_verifier_span(
     return emit_trace(events, "verifier_decision", node=node, **payload)
 
 
+def _summarize_node_update(node_name: str, out: Any) -> dict[str, Any]:
+    """Rút gọn các trường điều hướng chính của node update để gắn vào span `node_executed`."""
+    if not isinstance(out, Mapping):
+        return {}
+    summary: dict[str, Any] = {}
+    for key in (
+        "intent",
+        "current_task",
+        "needs_clarification",
+        "is_followup",
+        "page_switched",
+        "direct_reply",
+        "searched",
+        "verifier_decision",
+        "answer_grounded",
+        "admin_not_found",
+        "location_not_found",
+        "search_error",
+    ):
+        if key in out and out.get(key) is not None:
+            summary[key] = out.get(key)
+    if "retrieved_rooms" in out and isinstance(out.get("retrieved_rooms"), (list, tuple)):
+        summary["room_count"] = len(out["retrieved_rooms"])
+    if "ambiguous_candidates" in out and isinstance(out.get("ambiguous_candidates"), (list, tuple)):
+        summary["ambiguous_count"] = len(out["ambiguous_candidates"])
+    if "guardrail_result" in out and out.get("guardrail_result") is not None:
+        summary["guardrail_allowed"] = bool(getattr(out["guardrail_result"], "allowed", True))
+    if node_name == "advisory_node" and out.get("reused_cached_skills"):
+        summary["reused_cached_skills"] = list(out.get("reused_cached_skills") or [])
+    return summary
+
+
+def wrap_node_trace(
+    node_name: str,
+    node_fn: Callable[[dict[str, Any]], Any],
+    deps: Any = None,
+) -> Callable[[dict[str, Any]], Any]:
+    """Bọc một node LangGraph để luôn ghi span `node_executed` (kèm seq, status, duration_ms) vào TraceStore."""
+
+    def _wrapped(state: dict[str, Any]) -> Any:
+        t0 = time.time()
+        target = resolve_trace_target(deps).sink()
+        try:
+            out = node_fn(state)
+        except Exception as exc:
+            duration_ms = round((time.time() - t0) * 1000)
+            emit_trace(
+                target,
+                "node_executed",
+                node=node_name,
+                status="error",
+                duration_ms=duration_ms,
+                elapsed_ms=duration_ms,
+                error=_redact_string(str(exc)),
+            )
+            raise
+        duration_ms = round((time.time() - t0) * 1000)
+        emit_trace(
+            target,
+            "node_executed",
+            node=node_name,
+            status="ok",
+            duration_ms=duration_ms,
+            elapsed_ms=duration_ms,
+            output_summary=_summarize_node_update(node_name, out),
+        )
+        if node_name == "formatter_node" and isinstance(out, dict):
+            resp = out.get("final_response")
+            if resp is not None and hasattr(resp, "trace_events"):
+                resp.trace_events = resolve_trace_target(deps).snapshot()
+        return out
+
+    return _wrapped
+
+
 def _count_model_requests(target: TraceTarget) -> int:
     if isinstance(target, TraceStore):
         return target.count_type("model_request")
