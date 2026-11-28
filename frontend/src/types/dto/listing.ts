@@ -6,14 +6,21 @@ export interface CityDto {
 export type AmenityKey =
   | "private_wc"
   | "aircon"
-  | "furniture"
-  | "window_balcony"
-  | "kitchen"
   | "mezzanine"
+  | "kitchen"
+  | "fridge"
   | "washing_machine"
-  | "water_heater"
-  | "wifi"
-  | "parking";
+  | "window_balcony"
+  | "furniture"
+  | "parking"
+  | "elevator"
+  | "free_hours"
+  | "no_shared_landlord"
+  | "pet_allowed"
+  | "fingerprint_lock"
+  | "camera"
+  | "guard"
+  | "safe_area";
 
 export interface DistrictDto {
   id: number;
@@ -66,7 +73,7 @@ export interface ListingDetailDto extends ListingDto {
   posted_date: string | null;
   crawled_at: string | null;
   safety_score: number | null;
-  concept_scores: Record<AmenityKey, number> | null;
+  concept_scores: Record<string, number> | null;
   poster: UserDto | null;
   is_expired?: boolean;
   status_notice?: string | null;

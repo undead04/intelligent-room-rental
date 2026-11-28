@@ -23,7 +23,6 @@ export default function AIChatWorkspacePage() {
     totalPages,
     totalRooms,
     goToPage,
-    insights,
     preferences,
     selectedRoomId,
     setSelectedRoomId,
@@ -114,11 +113,7 @@ export default function AIChatWorkspacePage() {
 
             {/* BOTTOM CARD: 4. Phân tích & giải thích của Agent (fill remaining space) */}
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              <AgentInsightPanel
-                room={selectedRoom}
-                insights={insights}
-                rooms={rooms}
-              />
+              <AgentInsightPanel room={selectedRoom} />
             </div>
           </section>
         </div>
