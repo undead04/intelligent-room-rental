@@ -35,8 +35,8 @@ backend/
 │   ├── services/                      # Logic nghiệp vụ (ListingService, LocationService, EmbeddingModel, GeocodeService)
 │   │   └── reranker.py                # MCDM Dynamic Reranking Engine (rerank, explain_match, component_influence)
 │   └── main.py                        # FastAPI App Entrypoint & Lifespan (nạp sẵn multilingual-e5-base)
-├── migrations/                        # SQL Migrations (001_add_hnsw_and_gin_indexes.sql & run_migration.py)
-├── tests/                             # 58 Unit & Integration Tests (Embedding, MCDM Rerank, Lifecycle, Security Middleware)
+├── migrations/                        # SQL Migrations (001_add_hnsw_and_gin_indexes.sql, 002_add_unaccent_fts.sql & run_migration.py)
+├── tests/                             # 89 Unit & Integration Tests (Embedding, MCDM Rerank, Lifecycle, Security Middleware)
 ├── pyproject.toml / uv.lock           # Quản lý phụ thuộc uv
 ├── requirements.txt
 └── run.py                             # Script khởi chạy nhanh Uvicorn server
@@ -77,6 +77,7 @@ Hàm `explain_match(breakdown)` xuất ra đóng góp của từng tiêu chí (`
 | `GET` | `/api/v1/locations/cities` | Danh sách Tỉnh/Thành phố |
 | `GET` | `/api/v1/locations/districts` | Danh sách Quận/Huyện theo `city_id` |
 | `GET` | `/api/v1/locations/wards` | Danh sách Phường/Xã theo `district_id` |
+| `GET` | `/api/v1/locations/nearby` | Gợi ý các khu vực lân cận có phòng phù hợp trong bán kính `radius_km` |
 | `GET` | `/api/v1/room-types/` | Danh sách loại hình phòng trọ (`id`, `name`) |
 | `GET` | `/api/v1/geocode` | Chuyển đổi tên địa điểm/trường học sang tọa độ (`lat`, `lon`) |
 
@@ -101,7 +102,7 @@ Hàm `explain_match(breakdown)` xuất ra đóng góp của từng tiêu chí (`
    .\crawler\.venv\Scripts\python.exe -m crawler.etl.load
 
    # Cách 2: Chạy full luồng ETL (Extract -> Transform -> Embed -> Load vào DB)
-   .\crawler\.venv\Scripts\python.exe -m crawler.etl.pipeline --dest db --embed --eval-price
+   .\crawler\.venv\Scripts\python.exe -m crawler.etl.pipeline --dest db --embed --price
    ```
 
 ### 4.2. Chạy Server Phát Triển

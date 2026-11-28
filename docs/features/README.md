@@ -28,7 +28,7 @@ Thư mục này quản lý toàn bộ vòng đời của các tính năng kỹ t
 2. [`released/ml-price-model-v2.md`](./released/ml-price-model-v2.md): Mô hình định giá phòng trọ và dự đoán khoảng giá tin cậy Conformal Prediction.
 
 ### 🟡 2. In Progress (Đang thực hiện)
-- Hiện tại: Kiểm toán toàn diện & khắc phục lỗi logic kiến trúc (tham chiếu [`../fix/README.md`](../fix/README.md)).
+- Xem trạng thái các hạng mục bảo trì & sự cố tại [`../maintenance/README.md`](../maintenance/README.md) (hiện `ISSUE-0001` đã hoàn thành và chuyển sang `RESOLVED`).
 
 ### ⚪ 1. Backlog (Dự kiến phát triển)
 - Tìm kiếm theo bán kính trạm xe buýt / Metro tuyến số 1.

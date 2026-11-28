@@ -2,7 +2,7 @@
 ### Hệ Thống Hỗ Trợ Ra Quyết Định Tìm Kiếm Phòng Trọ Thông Minh
 > **Đồ Án Tốt Nghiệp** — Khoa Khoa học Máy tính / Kỹ thuật Phần mềm  
 > Trường Đại học Công nghệ Thông tin — ĐHQG TP.HCM (**UIT - VNU-HCM**)  
-> **Kiểm Chứng Hệ Thống:** **863 Python Unit/Integration Tests** (`AI Agent: 616 passed`, `Backend: 89 passed`, `Crawler & ML v2: 158 passed`) | **NLU (`44 ca`, LLM):** **`95.5%`** | **Agent Eval `v5` (`pass^2`, Full Graph Trajectory):** **`85.0%` (`17/20`)** | **Skill Eval `v2` (LLM):** **`93.3%` (`14/15`, Routing `100%`)** | **Grounding & Guardrail:** **`100.0%` (`480/480` & `83/83`)**
+> **Kiểm Chứng Hệ Thống:** **879 Python Unit/Integration Tests** (`AI Agent: 616 passed`, `Backend: 89 passed`, `Crawler & ML v2: 174 passed`) | **NLU (`44 ca`, LLM):** **`95.5%`** | **Agent Eval `v5` (`pass^2`, Full Graph Trajectory):** **`85.0%` (`17/20`)** | **Skill Eval `v2` (LLM):** **`93.3%` (`14/15`, Routing `100%`)** | **Grounding & Guardrail:** **`100.0%` (`480/480` & `83/83`)**
 
 ---
 
@@ -12,9 +12,9 @@
 
 1. **Tìm kiếm lai (Hybrid Search)**: Kết hợp tuyến tính giữa biểu diễn ngữ nghĩa dày đặc (**Dense pgvector Embedding** 768 chiều từ `intfloat/multilingual-e5-base`) và chỉ mục từ khóa thưa thớt (**Sparse PostgreSQL Full-Text Search**) theo tỷ lệ tối ưu $70\% : 30\%$.
 2. **Trọng số thích ứng theo ngữ cảnh (NLU-Driven Dynamic MCDM)**: NLU LLM (`intelligence/nlu.py`) tự phân tích ngữ cảnh hội thoại để gán mức ưu tiên `Priorities` (`lower: 0.5×`, `normal: 1.0×`, `high: 2.0×`, `very_high: 3.0×`) thay vì rule từ khóa cứng dễ hiểu nhầm, tự động bật/tắt tiêu chí động (`location`, `amenity`) và chuẩn hoá vector trọng số theo $L_1$-norm ($\sum w_i = 1.0$).
-3. **Máy trạng thái điều phối AI Agent 8 Node (LangGraph State Machine)**: Quản lý quy trình hội thoại khép kín gồm: Phòng thủ Guardrail an toàn, NLU toàn quyền Cloud LLM & Bộ chặn ngoài phạm vi (`OFF_TOPIC_QUERY` / `_detect_unsupported_or_off_topic`), Lập kế hoạch đa mệnh đề (`TurnPlan` cho phép thực thi tuần tự `followup` / `search` / `advisory` trong cùng một lượt), Tích lũy trạng thái đa lượt & Phân trang kép 50 phòng (`10` trang $\times$ `5` phòng kèm phân tích đánh đổi `DecisionInsight` động theo từng trang), Lưu sẵn chi tiết phòng (`description`, `deposit`, `contact_name`) vào State & SQLite `room_details_cache` để hỏi tiếp không cần gọi lại API, Hỏi làm rõ khi mơ hồ, Định tuyến Kỹ năng chuyên sâu (`rental-contract-advisor`, `market-price-advisor`), Truy xuất lai kèm Retry & Fail-Fast định vị (`resolve_location_with_retry`), Phản hồi Markdown tự do qua ReAct `decision_agent` hoặc phân tích nguyên nhân 0 phòng kèm đối chiếu giá thị trường, Tự kiểm chứng trung thực 3 tầng + DoD Verifier độc lập và Đóng gói phản hồi chuẩn hóa.
+3. **Máy trạng thái điều phối AI Agent 8 Node (LangGraph State Machine)**: Quản lý quy trình hội thoại khép kín gồm: Phòng thủ Guardrail an toàn, NLU toàn quyền Cloud LLM (`OFF_TOPIC_QUERY` & điều hướng qua `TurnAnalysis` + `INTENT_GUIDE`, 0 semantic regex), Lập kế hoạch đa mệnh đề (`TurnPlan` cho phép thực thi tuần tự `followup` / `search` / `advisory` trong cùng một lượt), Tích lũy trạng thái đa lượt & Phân trang kép 50 phòng (`10` trang $\times$ `5` phòng), Lưu sẵn chi tiết phòng (`description`, `deposit`, `contact_name`) vào State & SQLite `room_details_cache` để hỏi tiếp không cần gọi lại API, Hỏi làm rõ khi mơ hồ, Định tuyến Kỹ năng chuyên sâu (`rental-contract-advisor`, `market-price-advisor`), Truy xuất lai kèm Retry & Fail-Fast định vị (`resolve_location_with_retry`), Phản hồi Markdown tự do qua ReAct `decision_agent` hoặc phân tích nguyên nhân 0 phòng kèm đối chiếu giá thị trường, Tự kiểm chứng trung thực 3 tầng + DoD Verifier độc lập và Đóng gói phản hồi chuẩn hóa.
 4. **Cơ chế phân vùng công cụ (Tool Partitioning)**: Chia tách công cụ theo từng Node (`RETRIEVAL_TOOLS`, `DETAIL_TOOLS`, `ADVISORY_TOOLS`), giảm hơn **65% token overhead** và ngăn ngừa triệt để hiện tượng Tool Hallucination.
-5. **Thẩm định giá thuê bằng Machine Learning & Conformal Prediction**: Kết hợp mô hình **LightGBM + XGBoost Blend**, **Inverse-Distance Weighted Spatial Target Encoding (`SpatialTE`)**, và **Mondrian Conformal Prediction** để ước lượng khoảng giá hợp lý $[P_{\text{low}}, P_{\text{high}}]$ trên 9.693 bản ghi sạch toàn quốc ($R^2 = 0.6689$, Log-$R^2 = 0.7235$, $\text{MAE} = 598.769\ \text{VNĐ}$, coverage thực tế $83.15\%$), lượng hóa thành điểm số `price_score` $\in [0.0, 1.0]$.
+5. **Thẩm định giá thuê bằng Machine Learning & Conformal Prediction**: Kết hợp mô hình **LightGBM + XGBoost Blend**, **Inverse-Distance Weighted Spatial Target Encoding (`SpatialTE`)**, và **Mondrian Conformal Prediction** để ước lượng khoảng giá hợp lý $[P_{\text{low}}, P_{\text{high}}]$ trên 13.054 mẫu sạch toàn quốc ($R^2 = 0.6836$, Log-$R^2 = 0.7247$, $\text{MAE} = 575.326\ \text{VNĐ}$, $\text{RMSE} = 782.484\ \text{VNĐ}$, coverage thực tế $81.42\%$), lượng hóa thành điểm số `price_score` $\in [0.0, 1.0]$.
 6. **Chu trình ETL & Trích xuất thuộc tính có kiểm chứng (Evidence Verification)**: Thu thập dữ liệu đa nguồn (Nhà Tốt, PhongTrọ123), đệm SQLite WAL $O(1)$, bóc tách thuộc tính sâu bằng LLM Gemini có cơ chế so khớp nguyên văn chống bịa đặt bằng chứng.
 7. **Bảo mật đa tầng (Dual-layer Security)**:
    - **Tầng Backend API**: Middleware chống tấn công **SQL Injection** trong query/path params và **Rate Limiting** thuật toán Sliding Window bảo vệ tài nguyên máy chủ.
@@ -94,8 +94,8 @@
 │   │   ├── app/                   # App Router Pages & Global Error/404 boundaries
 │   │   │   ├── page.tsx           # Trang chủ (Hero search, tin đăng mới nhất, khu vực nổi bật)
 │   │   │   ├── tim-kiem/          # Tìm kiếm & Bộ lọc nâng cao đa tiêu chí
-│   │   │   ├── phong-tro/[id]/    # Chi tiết phòng trọ (Ảnh, thông tin, bảng điểm ML/An toàn/Tiện nghi)
-│   │   │   ├── tim-kiem-ai/       # AI Decision Workspace 3 cột (Chat SSE, Danh sách Rerank, Bản đồ & Trade-offs)
+│   │   │   ├── phong-tro/[id]/    # Chi tiết phòng trọ (Ảnh, thông số, bản đồ, 17 tiện ích chuẩn, phòng tương tự)
+│   │   │   ├── tim-kiem-ai/       # AI Decision Workspace 3 cột (Chat SSE, Danh sách Rerank, Bản đồ & Đánh giá tiêu chí)
 │   │   │   │   └── _components/   # AiChatPanel, RoomResultsPanel, RoomMapPanel, AgentInsightPanel
 │   │   │   └── tra-cuu-gia-tro/   # Tra cứu & Báo cáo biến động giá thị trường thời gian thực
 │   │   ├── components/            # UI Components tái sử dụng (SiteLayout, Navbar, Footer, FilterModal, ListingCard, skeleton/)
@@ -113,7 +113,7 @@
 │   │   ├── nlu.py                 # NLU bóc tách tiêu chí & PreferencePatch
 │   │   ├── understand.py          # Tổng hợp ngữ cảnh lượt hội thoại & kích hoạt Dynamic Skill
 │   │   ├── payload_builder.py     # Chuyển đổi trạng thái NLU sang payload gọi Backend /vector-search
-│   │   ├── decision.py            # Phân tích đánh đổi (Trade-offs Top 1 vs Top 2) & Tạo checklist đi xem phòng
+│   │   ├── pagination.py          # Quản lý phân trang kép 50 phòng & dựng response từng trang
 │   │   ├── insights.py            # Sinh giải thích DecisionInsight & template trả lời trung thực
 │   │   └── advice.py              # Schema đầu ra có cấu trúc (Advice, ZeroResultAdvice) cho chế độ constrained (tùy chọn)
 │   ├── prompts/                   # System prompts tách biệt (nlu_prompt, decision_prompt, advisory_prompt)
@@ -167,7 +167,7 @@
 │   │   ├── load.py                # Bộ nạp đa đích: PostgreSQL (pgvector), Parquet, CSV, JSON
 │   │   └── pipeline.py            # CLI điều phối toàn bộ chu trình ETL khép kín
 │   ├── schema/                    # Danh mục chuẩn (enums.py) & Pydantic schemas (listing.py)
-│   ├── tests/                     # 158 Unit & Integration Tests Crawler & ML v2 (100% Passed)
+│   ├── tests/                     # 174 Unit & Integration Tests Crawler & ML v2 (100% Passed)
 │   ├── pyproject.toml / uv.lock   # Quản lý phụ thuộc uv
 │   └── requirements.txt
 
@@ -260,7 +260,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Tìm phòng mới / Cập nhật bộ lọc** | `N1 -> N2 -> N5 -> N6 -> N7 -> N8` | `search_rooms` | Lưu tối đa `50` phòng vào `paged_rooms` (`10` trang); lưu sẵn `description`, `deposit`, `contact_name` trong `RoomItem`; tỉa cache cũ |
 | **Chuyển trang qua Chat** (`page_navigation`: *"trang thứ 5"*, *"trang tiếp"*) | `N1 -> N2 -> N6 -> N7 -> N8` | **`0` Search Tools** | Chuẩn hóa về `intent="page_navigation"`, bỏ qua `retrieval_node`; `N6` LLM trực tiếp phân tích sâu 5 phòng trang mới và `N7` kiểm chứng Grounding + `cond_no_unrequested_search` |
-| **Chuyển trang qua UI** (`GET /session/{id}/rooms`) | API `SESSION_STORE.switch_page` | **`0` LLM, `0` Search** | Cập nhật `current_page` & `rooms` trang mới; trả kèm `insights` (`build_decision_insights`) lên `AgentInsightPanel` |
+| **Chuyển trang qua UI** (`GET /session/{id}/rooms`) | API `SESSION_STORE.switch_page` | **`0` LLM, `0` Search** | Cập nhật `current_page` & `rooms` trang mới tức thì từ SQLite (kèm `insights` từ `build_decision_insights`) |
 | **Hỏi tiếp / So sánh phòng cũ** (`room_followup`) | `N1 -> N2 -> N6 -> N7 -> N8` | **`0` HTTP call** *(fallback `get_listing_detail` nếu thiếu)* | Câu hỏi bề mặt/so sánh nhiều phòng đọc trực tiếp `<rooms_data>`; câu hỏi sâu (điện, nước, cọc, nội quy...) trích từ `RoomItem` qua `_detail_from_room_item()` và lưu `room_details_cache` trong SQLite |
 | **Hỏi ngoài phạm vi / Tác vụ chưa hỗ trợ** | `N1 -> N2 -> N8` (`direct_reply`) | **`0` Tool call** | Kích hoạt `OFF_TOPIC_QUERY`; không ghi đè `session.preferences`, không gọi `search_rooms` hay `resolve_location` |
 | **Thiếu khu vực hoặc thiếu ngân sách** | `N1 -> N2 -> N3 -> N8` | **`0` Tool call** | Hỏi gợi mở xác nhận khu vực/ngân sách (`needs_clarification`), giữ nguyên tiêu chí đã tích lũy |
@@ -269,8 +269,8 @@ flowchart TD
 
 1. **Phân Trang Kép (`10` trang $\times$ `5` phòng = `50` phòng) Với Intent Riêng `page_navigation` & Phân Tích AI Qua `decision_node -> verify_node`**:
    - **Định tuyến LangGraph chuẩn xác (`N1 -> N2 -> N6 -> N7 -> N8`)**: Khi người dùng chuyển trang qua Chat (*"ok đi tới trang 4"*, *"trang thứ 5 đi"*, *"xem thêm phòng ở trang tiếp theo"*), hệ thống chuẩn hóa về intent riêng **`page_navigation`** (không đi nhầm vào `retrieval_node`, **`0` gọi `search_rooms`**), cắt 5 phòng trang mới từ `SessionData.paged_rooms` rồi đưa sang `decision_node` để LLM trực tiếp phân tích chuyên sâu (`build_page_navigation_system_prompt`) và đi qua `verify_node` kiểm chứng Grounding 3 tầng + DoD `cond_no_unrequested_search` trước khi trả về qua `formatter_node`. Trên UI, nút phân trang gọi REST API `GET /api/v1/session/{session_id}/rooms?page=N` phục vụ tức thì từ SQLite.
-   - **Chống nhiễu & tự khôi phục `page_action`** ([`ai-agent/intelligence/nlu.py`](ai-agent/intelligence/nlu.py), [`ai-agent/intelligence/understand.py`](ai-agent/intelligence/understand.py)): Hàm `infer_page_action_from_text()`, `_postprocess()` và `_is_effective_patch_empty_for_pagination()` tự động khôi phục `page_action`/`target_page` kể cả khi LLM NLU đoán nhầm `new_search`/`refine_search`/`room_followup`, dọn nhiễu mặc định `ROOM`/`SLEEPBOX` và `reset_priorities` (trong khi vẫn chặn âm tính với cụm địa danh *"Nha Trang"* hoặc câu hỏi phòng/tiêu chí mới). Nếu `paged_rooms` đang rỗng hoặc vượt số trang tối đa thì `direct_reply` báo rõ về `formatter_node`.
-   - **Phân tích đánh đổi động theo từng trang (`DecisionInsight`)**: Cả luồng LLM trong `decision_node` (kèm fallback xác định `format_page_switch_reply()` trong [`ai-agent/intelligence/insights.py`](ai-agent/intelligence/insights.py)) lẫn `build_decision_insights()` (API & `AgentInsightPanel`) đều tự động tính toán lại lý do nổi bật theo đúng thứ hạng trang thực tế (`Top 6`, `Top 7`... ở trang 2) và xuất đủ 3 khối phân tích (`### 🏆 Điểm nhấn nổi bật`, `### ⚖️ So sánh & Đánh đổi`, `### 📋 Gợi ý tiếp theo`).
+   - **Kiểm định bất biến cấu trúc & chống nhiễu phân trang** ([`ai-agent/intelligence/nlu.py`](ai-agent/intelligence/nlu.py), [`ai-agent/intelligence/understand.py`](ai-agent/intelligence/understand.py)): Theo nguyên tắc 0 Semantic Regex, Cloud LLM toàn quyền quyết định `page_action`/`target_page` qua `TurnAnalysis` + `INTENT_GUIDE`; tầng `_postprocess()` và `interpret_turn()` chỉ kiểm định tính hợp lệ cấu trúc (kiểm tra biên `1..total_pages`, dọn `patch` nhiễu mặc định khi LLM đã chọn `page_action`). Nếu `paged_rooms` đang rỗng hoặc vượt số trang tối đa thì `direct_reply` báo rõ về `formatter_node`.
+   - **Phân tích đánh đổi động theo từng trang (`DecisionInsight`)**: Cả luồng LLM trong `decision_node` (kèm fallback xác định `format_page_switch_reply()` trong [`ai-agent/intelligence/insights.py`](ai-agent/intelligence/insights.py)) lẫn `build_decision_insights()` ở tầng API đều tự động tính toán lại lý do nổi bật theo đúng thứ hạng trang thực tế (`Top 6`, `Top 7`... ở trang 2) cho phần phản hồi chat & SSE trace; trên giao diện Web, `AgentInsightPanel` hiển thị gọn thông tin chi tiết phòng đang chọn và **Đánh giá độ phù hợp theo tiêu chí** (`explain_match`).
 
 2. **Hỏi Tiếp & So Sánh Phòng (`room_followup`) Từ State & Cache (`0` Gọi Thừa `get_listing_detail`)**:
    - **Lưu sẵn chi tiết vào State lúc `search_rooms` (tối ưu Token)**: Endpoint `POST /api/v1/listings/vector-search` ([`backend/app/schemas/listing.py`](backend/app/schemas/listing.py)) đính kèm sẵn `description`, `deposit`, `poster.name` vào `RoomItem` ([`ai-agent/domain/schemas.py`](ai-agent/domain/schemas.py)). Để tránh phình context window ở các lượt tìm kiếm thông thường, `compact_room()` ([`ai-agent/intelligence/payload_builder.py`](ai-agent/intelligence/payload_builder.py)) ẩn 3 trường nặng này khỏi `<rooms_data>`.
@@ -279,13 +279,13 @@ flowchart TD
      - *Câu hỏi sâu về 1 phòng cụ thể* (tiền cọc, giá điện nước, gửi xe, wifi, nội quy, người đăng): Hệ thống ưu tiên trích xuất ngay từ `RoomItem` trong State qua `_detail_from_room_item()` và/hoặc tái sử dụng `SessionData.room_details_cache` (được lưu bền vững trong `sessions.db` và tự động tỉa ID cũ mỗi khi tìm mới) để nạp vào `<prefetched_listing_detail>` với **`0` HTTP call** tới Backend; chỉ gọi `GET /api/v1/listings/{id}` làm fallback khi phòng trong State khuyết dữ liệu.
    - **Định vị phòng chính xác ở mọi trang**: Cờ `followup_current_page_first` ưu tiên đối chiếu trang đang xem (`session.rooms`) khi hỏi số thứ tự tương đối (*"phòng đầu tiên"*, *"phòng số 2"* ở trang 2), còn khi nhắc thứ hạng tuyệt đối (*"phòng số 7"*, *"top 7"*) hay mã ID sẽ tra cứu toàn cục trên cả 50 phòng trong `paged_rooms`.
 
-3. **Chốt Chặn Toàn Diện Truy Vấn Ngoài Phạm Vi & Tác Vụ Chưa Hỗ Trợ (`OFF_TOPIC_QUERY`)**:
-   - Bên cạnh hướng dẫn phân loại `off_topic` trong `INTENT_GUIDE` ([`ai-agent/prompts/nlu_prompt.py`](ai-agent/prompts/nlu_prompt.py)), tầng `understand_node` áp dụng hàm chặn xác định `_detect_unsupported_or_off_topic()` ([`ai-agent/intelligence/understand.py`](ai-agent/intelligence/understand.py)) để chặn sớm và đi thẳng tới `formatter_node` (`direct_reply = True`, **`commit = False`**) đối với 4 nhóm nằm ngoài khả năng hiện tại của workflow:
+3. **Chốt Chặn Truy Vấn Ngoài Phạm Vi & Tác Vụ Chưa Hỗ Trợ (`OFF_TOPIC_QUERY`)**:
+   - Cloud LLM phân loại `off_topic` dựa trên hướng dẫn `INTENT_GUIDE` ([`ai-agent/prompts/nlu_prompt.py`](ai-agent/prompts/nlu_prompt.py)) cho 4 nhóm ngoài khả năng của workflow, kết hợp tầng `_postprocess()` / `interpret_turn()` dọn `patch` nhiễu và định tuyến thẳng tới `formatter_node` (`direct_reply = True`, **`commit = False`**):
      - **Hỏi vị trí / thông tin địa danh thuần túy** (không có ý định tìm thuê phòng, ví dụ: *"đại học UIT ở đâu"*, *"trường Bách Khoa nằm ở quận mấy"*).
      - **Hỏi chỉ đường, tuyến xe buýt, học phí, điểm chuẩn, thời tiết, lập trình / toán học**.
      - **Giao dịch bất động sản ngoài thuê trọ** (mua bán nhà đất, chung cư, sang nhượng mặt bằng).
      - **Tác vụ vận hành hệ thống chưa hỗ trợ** (đăng tin, sửa/xóa tin, đặt/giữ phòng hoặc chuyển cọc hộ như *"giữ phòng top 1 giúp mình"*, gọi điện/nhắn chủ trọ hộ, tìm bạn ở ghép hộ).
-   - Cơ chế bảo vệ kép này đảm bảo các câu ngoài phạm vi không bao giờ kích hoạt nhầm `search_rooms` / `resolve_location` hay làm nhiễm bẩn `session.preferences`.
+   - Cơ chế bảo vệ này đảm bảo các câu ngoài phạm vi không bao giờ kích hoạt nhầm `search_rooms` / `resolve_location` hay làm nhiễm bẩn `session.preferences`.
 
 4. **Đa Mệnh Đề (`Multi-Intent TurnPlan`) & Tự Sửa Sai (`verify_node`)**:
    - Khi một câu chứa nhiều ý định độc lập (VD: *"Kiểm tra tiền cọc phòng số 1 rồi tìm thêm phòng ở Thủ Đức, tư vấn giúp mình hợp đồng thuê trọ"*), `TurnPlan` xếp hàng đợi `pending_tasks` theo đúng thứ tự `task_order` và thực thi từng bước qua `verify_node` trước khi `formatter_node` hợp nhất thành một câu trả lời hoàn chỉnh.
@@ -305,11 +305,11 @@ Nhằm loại bỏ hiện tượng bịa đặt thông tin (Hallucination) — v
 Thay vì dùng đơn giá thô `price / area_m2` (vốn sai lệch lớn khi diện tích nhỏ hoặc phòng Sleepbox/Studio full nội thất cao cấp), Homigo áp dụng mô hình máy học v2 chuẩn hóa toàn quốc:
 - **Ensemble Blend**: Kết hợp **LightGBM** và **XGBoost** được tối ưu siêu tham số tự động bằng Optuna (5-Fold Stratified CV) trên không gian logarit $\ln(1 + \text{price})$ kèm hiệu chỉnh chệch Smearing Correction.
 - **Inverse-Distance Weighted SpatialTE**: Trích xuất thống kê giá láng giềng $k \in \{5, 20\}$ phòng gần nhất có trọng số nghịch đảo khoảng cách trên `BallTree(haversine)`, khử hoàn toàn rò rỉ dữ liệu (Zero Leakage).
-- **Conformal Coverage Thực Tế**: Dự đoán khoảng giá hợp lý $[P_{\text{low}}, P_{\text{high}}]$ với độ phủ danh định $80\%$, thực tế đạt **$83.15\%$** (Median Width: $1.981.681\ \text{VNĐ}$).
+- **Conformal Coverage Thực Tế**: Dự đoán khoảng giá hợp lý $[P_{\text{low}}, P_{\text{high}}]$ với độ phủ danh định $80\%$, thực tế đạt **$81.42\%$**.
 - **InputGuard Toàn Quốc**: Kiểm soát biên tọa độ lãnh thổ Việt Nam ($\text{lat} \in [8.0, 23.5]$, $\text{lng} \in [102.0, 110.0]$) và thích ứng ngưỡng giá/diện tích/đơn giá cho 5 loại phòng (bảo vệ phân khúc KTX/Sleepbox/ở ghép).
-- **Kết Quả Thực Nghiệm**: Huấn luyện trên **9.693 bản ghi sạch toàn quốc** đạt **$R^2 = 0.6689$** (Log-$R^2 = 0.7235$), **$\text{MAE} = 598.769\ \text{VNĐ}$** (giảm 36.6% so với Baseline Room-Type Median và giảm 40.4% so với mô hình v1).
+- **Kết Quả Thực Nghiệm**: Huấn luyện trên **13.054 mẫu sạch toàn quốc** (`12.350` train / `13.968` bản ghi trong `listings_clean.parquet`) đạt **$R^2 = 0.6836$** (Log-$R^2 = 0.7247$), **$\text{MAE} = 575.326\ \text{VNĐ}$**, **$\text{RMSE} = 782.484\ \text{VNĐ}$** (giảm 42.7% MAE so với mô hình v1).
 - **Công thức tính điểm hợp lý giá (`price_score`)**:
-  $$\mu = \frac{\ln(1 + P_{\text{low}}) + \ln(1 + P_{\text{high}})}{2}, \quad \sigma = \max\left(\frac{\ln(1 + P_{\text{high}}) - \ln(1 + P_{\text{low}})}{2}, 10^{-6}\right)$$
+  $$\mu = 0.5 \cdot \ln(1 + P_{\text{mid}}) + 0.5 \cdot \frac{\ln(1 + P_{\text{low}}) + \ln(1 + P_{\text{high}})}{2}, \quad \sigma = \max\left(\frac{\ln(1 + P_{\text{high}}) - \ln(1 + P_{\text{low}})}{2}, 10^{-6}\right)$$
   $$z = \frac{\ln(1 + P_{\text{actual}}) - \mu}{\sigma}, \quad \text{PriceScore} = \frac{\text{clip}(50 - 25 \cdot z,\ 0,\ 100)}{100} \in [0.0, 1.0]$$
   - `price_score` $\ge 0.75$: Giá rất hời so với mặt bằng chung cùng tiện nghi.
   - `price_score` $\approx 0.50$: Giá sát với giá trị thị trường.
@@ -384,14 +384,14 @@ Tạo file cấu hình `.env` cho từng module:
 | :--- | :--- | :--- |
 | **Backend** | `backend/.env` | `POSTGRES_SERVER=localhost`<br>`POSTGRES_PORT=5432`<br>`POSTGRES_USER=postgres`<br>`POSTGRES_PASSWORD=postgres`<br>`POSTGRES_DB=smart_housing_db`<br>`RATE_LIMIT_PER_MINUTE=120`<br>`CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]` |
 | **AI Agent** | `ai-agent/.env` | `OPENAI_API_KEY=your_key_here`<br>`MODEL_NAME=gpt-4o-mini`<br>`SEARCH_ROOM_API_BASE=http://localhost:8000/api/v1`<br>`HOMIGO_CONSTRAINED_GENERATION=false` *(tùy chọn)* |
-| **Crawler** | `crawler/.env` | `POSTGRES_SERVER=localhost`<br>`POSTGRES_PORT=5432`<br>`POSTGRES_USER=postgres`<br>`POSTGRES_PASSWORD=postgres`<br>`POSTGRES_DB=smart_housing_db`<br>`GEMINI_API_KEY=your_gemini_key` *(chỉ cần khi bóc tách LLM)* |
+| **Crawler** | `crawler/.env` | `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/smart_housing_db` *(hoặc `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`)*<br>`GEMINI_API_KEYS=key1,key2` *(hoặc `GEMINI_API_KEY`, chỉ cần khi bóc tách LLM)* |
 | **Frontend** | `frontend/.env.local` | `NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1`<br>`NEXT_PUBLIC_AI_AGENT_URL=http://localhost:8001` |
 
 ---
 
 ### Bước 4: Thu Thập Dữ Liệu & Chạy ETL Pipeline Nạp CSDL
 
-Pipeline ETL của Homigo tự động hóa khép kín: **Crawl $\rightarrow$ Làm sạch $\rightarrow$ Đánh giá giá phòng bằng ML $\rightarrow$ Xuất Parquet $\rightarrow$ Trích xuất Embedding 768 chiều $\rightarrow$ Nạp PostgreSQL**.
+Pipeline ETL của Homigo tự động hóa khép kín: **Crawl $\rightarrow$ Làm sạch $\rightarrow$ Đánh giá giá phòng bằng ML $\rightarrow$ Trích xuất Embedding 768 chiều $\rightarrow$ Nạp PostgreSQL**.
 
 1. **Cào dữ liệu phòng trọ thô (Ví dụ 5 trang khu vực TP.HCM từ Nhà Tốt):**
    ```powershell
@@ -400,7 +400,7 @@ Pipeline ETL của Homigo tự động hóa khép kín: **Crawl $\rightarrow$ L�
 
 2. **Chạy ETL Pipeline tự động tính điểm ML Price, sinh Embedding và nạp Database:**
    ```powershell
-   crawler\.venv\Scripts\python.exe crawler/etl/pipeline.py --dest parquet postgres --embed
+   crawler\.venv\Scripts\python.exe crawler/etl/pipeline.py --dest db --price --embed
    ```
 
 ---
@@ -470,7 +470,7 @@ cd frontend; npm run dev
 
 ## 🧪 6. Kiểm Thử Hệ Thống & Báo Cáo Đánh Giá Chất Lượng
 
-Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động toàn diện với **863 Python unit & integration tests** (AI Agent: **616**, Backend: **89**, Crawler & ML v2: **158**):
+Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động toàn diện với **879 Python unit & integration tests** (AI Agent: **616**, Backend: **89**, Crawler & ML v2: **174**):
 
 ### 6.1. Chạy Toàn Bộ Test Suite Tự Động
 
@@ -481,7 +481,7 @@ Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động
 # 2. Kiểm thử Backend (89 tests)
 .\backend\.venv\Scripts\pytest.exe backend/tests -q
 
-# 3. Kiểm thử Crawler & ML v2 (158 tests)
+# 3. Kiểm thử Crawler & ML v2 (174 tests)
 .\crawler\.venv\Scripts\pytest.exe crawler/tests -q
 
 # 4. Kiểm thử Frontend Type-safety & Linting

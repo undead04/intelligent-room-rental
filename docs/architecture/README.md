@@ -22,7 +22,7 @@ Thư mục này chứa toàn bộ tài liệu kiến trúc kỹ thuật của h�
 
 4. 🎨 [**Hệ Thống Thiết Kế Giao Diện (Design System)**](./design-system.md)
    - Triết lý thị giác *Modern Housing UI (Hiện đại & Tối giản)*.
-   - Bảng mã màu tokens (`#FAF8F4`, `#0F5F4A`, `#E88C38`), font `Be Vietnam Pro`.
+   - Bảng mã màu tokens (`#FAF8F4`, `#0F5F4A`, `#E88C38`), font `Be Vietnam Pro` & `Plus Jakarta Sans`.
    - Quy chuẩn components (`Button`, `ListingCard`, `Filters`) & Prompt context cho Stitch UI.
 
 5. ⭐️ [**Lịch Sử Quyết Định Kiến Trúc (Architecture Decision Records - ADR)**](./decisions/)

@@ -10,7 +10,7 @@
 Module này đảm nhiệm toàn bộ chu trình kỹ thuật dữ liệu (Data Engineering Pipeline) cho đồ án, bao gồm:
 1. **Thu thập dữ liệu web đa nguồn** (Web Scraping) với cơ chế resume và early-stopping.
 2. **Khu vực đệm dữ liệu thô hiệu năng cao** (SQLite Staging DB) với hỗ trợ kiểm tra trùng lặp `O(1)` và xử lý lũy tiến (Incremental Processing).
-3. **Trích xuất thuộc tính chuyên sâu bằng LLM** (Gemini 2.5 Flash / 2.0 Flash Lite) kết hợp **xác thực bằng chứng (Evidence Verification)** chống ảo giác.
+3. **Trích xuất thuộc tính chuyên sâu bằng LLM** (`gemini-3.5-flash-lite`, tùy chỉnh qua `GEMINI_MODEL`) kết hợp **xác thực bằng chứng (Evidence Verification)** chống ảo giác.
 4. **Chuẩn hóa, làm sạch & làm giàu ngữ cảnh (Text Cleaner & Context Enricher)**.
 5. **Sinh vector ngữ nghĩa ngoại tuyến (Batch Offline Embedding)** với mô hình mã nguồn mở hàng đầu `intfloat/multilingual-e5-base` (768 chiều).
 6. **Nạp đa đích (Multi-Destination Loader)**: Xuất báo cáo CSV, nạp backend JSON, lưu trữ Parquet cho Machine Learning, và nạp trực tiếp vào **PostgreSQL + pgvector**.
@@ -121,7 +121,7 @@ crawler/
 │   ├── count_token.py           # Đếm token đầu vào cho LLM
 │   ├── http.py                  # Client HTTP với Retry & Exponential Backoff
 │   └── parser.py                # Bóc tách và chuẩn hóa dữ liệu thô từ payload API (kèm bedrooms, bathrooms)
-├── tests/                       # 158 Unit & Integration tests (Async Spider/Semaphore, Scheduler, Schema, Staging DB, Transform, ML v2)
+├── tests/                       # 174 Unit & Integration tests (Async Spider/Semaphore, Scheduler, Schema, Staging DB, Transform, ML v2)
 ├── staging_db.py                # SQLite Staging DB interface & schema (WAL mode + threading.RLock an toàn đa luồng)
 ├── main.py                      # CLI điều khiển chính của Crawler
 ├── scheduler.py                 # Cron Job Scheduler Daemon (daily_crawl 02:00 & weekly_verify Chủ Nhật 04:00)
@@ -182,23 +182,19 @@ Hệ thống hỗ trợ 3 cách vận hành: **Chạy trọn gói (End-to-End)**
 Không cần phải nhớ cấu hình phức tạp, bạn có thể chạy nhanh các tác vụ phổ biến:
 
 ```powershell
-# 1. Cào cơ bản (Mặc định: 5 trang/vùng toàn quốc --region all, tự động lưu staging & xuất CSV, Parquet):
+# 1. Cào cơ bản (Mặc định: 5 trang/vùng toàn quốc --region all, lưu staging & chạy ETL nạp DB):
 python crawler/main.py
 
-# 2. Cào kèm bóc tách thuộc tính ngữ nghĩa qua LLM Gemini:
-python crawler/main.py --llm
-
-# 3. Trọn gói từ A-Z (Cào + LLM + ML Price Score + Embedding E5 + Nạp PostgreSQL & Parquet/CSV):
+# 2. Trọn gói từ A-Z (Cào + LLM + ML Price Score + Embedding E5 + Nạp PostgreSQL):
 python crawler/main.py --full
 
-# 4. Tùy chỉnh số trang hoặc khu vực mong muốn:
+# 3. Tùy chỉnh số trang hoặc khu vực mong muốn:
 python crawler/main.py --pages 10 --region hcm
 ```
 
 | Tham số | Ý nghĩa | Mặc định |
 |---|---|---|
-| `--full` | **Trọn gói A-Z**: Tự động bật **LLM Gemini** + **ML Price Score** + **Embedding E5** + **Nạp PostgreSQL** (`db`) & xuất CSV, Parquet | `False` |
-| `--llm` | **Bật LLM Gemini** bóc tách tiện ích, an ninh & kiểm định bằng chứng | `False` |
+| `--full` | **Trọn gói A-Z**: Tự động bật **LLM Gemini** + **ML Price Score** + **Embedding E5** + **Nạp PostgreSQL** (`db`) | `False` |
 | `--pages` | Số trang cần cào (mỗi trang ~50 tin) | `5` |
 | `--region` | Khu vực (`hcm`, `hanoi`, `danang`, `binhduong`, `dongnai`, `cantho`, `all` — khi `all` tự động cào song song đa vùng qua `asyncio.Semaphore`) | `all` |
 | `--mode` | Chế độ: `resume` (cào tiếp), `update` (tin mới), `verify` (kiểm tra tin cũ) | `resume` |
@@ -225,7 +221,7 @@ python crawler/main.py --source nhatot --mode verify --limit 100
 ```
 
 #### 🔹 Bước 2: Bóc tách thuộc tính ngữ nghĩa bằng LLM (LLM Extraction)
-Sử dụng LLM (`gemini-2.5-flash` / `gemini-2.0-flash`) với Dynamic Token Chunking và Checkpoint chịu lỗi:
+Sử dụng LLM (`gemini-3.5-flash-lite` mặc định) với Dynamic Token Chunking và Checkpoint chịu lỗi:
 ```powershell
 python -m crawler.model.llm.pipeline --max-tokens 2500 --rpm-delay 4.0
 ```
@@ -236,28 +232,26 @@ python -m crawler.model.llm.pipeline --max-tokens 2500 --rpm-delay 4.0
 #### 🔹 Bước 3: Chạy Pipeline ETL, Sinh Embedding & Nạp Dữ Liệu
 Điều phối qua CLI `crawler/etl/pipeline.py`:
 ```powershell
-# Nạp đồng thời ra PostgreSQL, Parquet và CSV kèm sinh vector embedding:
-python crawler/etl/pipeline.py --dest db parquet csv --embed
+# Chạy trọn gói (LLM + ML Price Score + E5 Embedding + nạp PostgreSQL) cho các tin chưa xử lý:
+python crawler/etl/pipeline.py --full
 
-# Chế độ lũy tiến (Incremental): Chỉ xử lý các bài đăng MỚI chưa qua ETL:
-python crawler/etl/pipeline.py --dest parquet csv --incremental
+# Bật chọn lọc (tính điểm giá ML + sinh vector embedding + nạp PostgreSQL):
+python crawler/etl/pipeline.py --dest db --price --embed
 
-# Kèm trích xuất LLM và tích hợp checkpoint:
-python crawler/etl/pipeline.py --dest db --embed --extract-llm --checkpoint crawler/data/processed/checkpoint_reports.jsonl
+# Xử lý lại toàn bộ dữ liệu trong Staging DB kèm lưu file trung gian JSONL:
+python crawler/etl/pipeline.py --all --price --embed --save-intermediate
 ```
 
 | Tham số | Ý nghĩa | Mặc định |
 |---|---|---|
-| `--dest` | Danh sách đích nạp: `parquet`, `csv`, `json`, `db`, `postgres` | `parquet` |
+| `--dest` | Đích nạp dữ liệu (`db` hoặc `postgres`) | `db` |
+| `--full` | Bật trọn gói: `--llm` + `--price` + `--embed` + nạp PostgreSQL | `False` |
+| `--llm` | Bật bóc tách tiện ích/an ninh bằng Gemini LLM | `False` |
+| `--price` | Kích hoạt mô hình ML `PriceEvaluator` tự động tính điểm `price_score` | `False` |
 | `--embed` | Kích hoạt mô hình `intfloat/multilingual-e5-base` sinh vector 768 chiều | `False` |
-| `--extract-llm` | Tự động gọi LLM Gemini bóc tách ngữ nghĩa cho các bài thô | `False` |
-| `--incremental` | Chỉ xử lý các bài đăng chưa qua ETL (`is_processed == 0`) | `False` |
-| `--active-only` | Chỉ giữ các tin đang hoạt động (`is_active == True`) | `False` |
-| `--checkpoint` | Đường dẫn file JSON checkpoint chứa báo cáo trích xuất LLM | Tự động tìm |
-| `--eval-price` | Kích hoạt mô hình ML `PriceEvaluator` tự động tính điểm `price_score` | `False` |
-| `--output-parquet`| Tùy chỉnh đường dẫn file Parquet xuất ra | `crawler/data/processed/listings_clean.parquet` |
-| `--output-csv` | Tùy chỉnh đường dẫn file CSV xuất ra | `crawler/data/processed/listings_clean.csv` |
-| `--output-json` | Tùy chỉnh đường dẫn file JSON xuất ra | `crawler/data/processed/listings_clean.json` |
+| `--all` | Xử lý toàn bộ dữ liệu trong Staging DB (mặc định chỉ xử lý tin chưa qua ETL `is_processed = 0`) | `False` |
+| `--limit` | Giới hạn số bản ghi xử lý (tiện debug nhanh) | `None` |
+| `--save-intermediate` | Lưu thêm file trung gian JSONL sau bước Transform/Embed | `False` |
 
 ---
 
@@ -367,7 +361,7 @@ Thay vì sử dụng phép chia đơn giá thô (`price / m²`) vốn không ph�
 
 1. **Dự đoán khoảng tin cậy giá thị trường**: $[P_{\text{low}}, P_{\text{high}}]$ và giá trị kỳ vọng $P_{\text{mid}}$.
 2. **Tính tâm khoảng và biên dao động trong không gian logarit**:
-   $$\mu = \frac{\ln(1 + P_{\text{low}}) + \ln(1 + P_{\text{high}})}{2}, \quad \sigma = \max\left(\frac{\ln(1 + P_{\text{high}}) - \ln(1 + P_{\text{low}})}{2}, 10^{-6}\right)$$
+   $$\mu = 0.5 \cdot \ln(1 + P_{\text{mid}}) + 0.5 \cdot \frac{\ln(1 + P_{\text{low}}) + \ln(1 + P_{\text{high}})}{2}, \quad \sigma = \max\left(\frac{\ln(1 + P_{\text{high}}) - \ln(1 + P_{\text{low}})}{2}, 10^{-6}\right)$$
 3. **Tính độ lệch chuẩn logarit ($z$-score)**:
    $$z = \frac{\ln(1 + P_{\text{actual}}) - \mu}{\sigma}$$
 4. **Chuẩn hóa thang điểm `price_score` $\in [0.0, 1.0]$**:
@@ -381,7 +375,7 @@ Kèm phân loại nhận định thị trường (`verdict`: *"Rất rẻ so v�
 
 Khi chạy `--dest db`, loader tự động nạp và liên kết các bảng:
 - `cities`, `districts`, `wards`: Hệ thống địa danh phân cấp hành chính.
-- `room_types`: Danh mục loại hình phòng (`ROOM`, `MINI_APARTMENT`, `HOUSE`, `STUDIO`...).
+- `room_types`: Danh mục loại hình phòng (`ROOM`, `STUDIO`, `APARTMENT`, `SLEEPBOX`, `WHOLE_HOUSE`).
 - `users`: Thông tin người đăng tin (chủ trọ/môi giới).
 - `listings`: Thông tin cốt lõi bài đăng (giá, diện tích, `bedrooms`, `bathrooms` trích xuất kết hợp từ raw parser Chợ Tốt & `LLM numeric`, tiền cọc, toạ độ, trạng thái `is_active` / `status` / `last_checked_at`, `price_score`, `concept_scores`).
 - `listing_embeddings`: Bảng chứa vector `vector(768)` liên kết `1-1` với `listings`, hỗ trợ lập chỉ mục **HNSW** (`vector_cosine_ops`) để tìm kiếm ngữ nghĩa theo Cosine Similarity dưới 10ms.

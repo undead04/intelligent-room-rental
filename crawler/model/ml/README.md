@@ -9,7 +9,7 @@ Module **Machine Learning (`crawler/model/ml/`)** chịu trách nhiệm huấn l
 ```text
 crawler/model/ml/
 ├── __init__.py                  # Export PriceEvaluator / RoomPriceEvaluator
-├── feature_extractor.py         # Trích xuất 26 đặc trưng Toàn Quốc + Bộ lọc thích ứng theo RoomType
+├── feature_extractor.py         # Trích xuất 19 đặc trưng cốt lõi Toàn Quốc + Bộ lọc thích ứng theo RoomType
 ├── models.py                    # LightGBM + XGBoost Blend, Weighted SpatialTE, Mondrian CQR & InputGuard
 ├── price_evaluator.py           # Service suy luận (Inference) tính price_score theo lô/đơn lẻ
 ├── train_price_model.py         # Script huấn luyện Optuna 5-Fold Stratified CV & xuất artifacts
@@ -118,7 +118,7 @@ result = evaluator.evaluate_single({
 print(result["price_score"], result["verdict"], result["guard_status"])
 ```
 
-Trong luồng ETL (`crawler`), chỉ cần bật cờ `--eval-price`:
+Trong luồng ETL (`crawler`), chỉ cần bật cờ `--price`:
 ```powershell
-.\crawler\.venv\Scripts\python.exe -m crawler.etl.pipeline --eval-price --embed
+.\crawler\.venv\Scripts\python.exe -m crawler.etl.pipeline --price --embed
 ```

@@ -24,7 +24,8 @@ Thư mục này định nghĩa toàn bộ **Khế ước Giao tiếp (Contracts)
 
 | Tài Liệu Contract | Chi Tiết | Các Bên Tham Gia |
 | :--- | :--- | :--- |
-| [`api/backend-api.md`](./api/backend-api.md) | Đặc tả các REST endpoints tìm kiếm, chi tiết phòng, bộ lọc | `backend` $\leftrightarrow$ `frontend`, `ai-agent` |
-| [`api/ai-agent-api.md`](./api/ai-agent-api.md) | Đặc tả SSE Chat Stream, Preference Patch, Feedback | `ai-agent` $\leftrightarrow$ `frontend` |
+| [`backend/README.md`](../../backend/README.md) & `backend/app/schemas/` | Đặc tả các REST endpoints tìm kiếm, chi tiết phòng, bộ lọc (kèm Swagger `/docs`) | `backend` $\leftrightarrow$ `frontend`, `ai-agent` |
+| [`ai-agent/README.md`](../../ai-agent/README.md) & `ai-agent/domain/schemas.py` | Đặc tả REST & SSE Chat Stream, Preference Patch, Session Pagination | `ai-agent` $\leftrightarrow$ `frontend` |
+| [`frontend/src/types/dto/`](../../frontend/src/types/dto/) | TypeScript DTOs phía client đồng bộ với Backend & AI Agent | `frontend` |
 | [`../architecture/data-models.md`](../architecture/data-models.md) | Database Schemas (PostgreSQL & SQLite Staging) | `backend`, `crawler` |
 

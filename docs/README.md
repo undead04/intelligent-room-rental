@@ -20,8 +20,8 @@ docs/
 │       └── 0003-langgraph-tool-partitioning.md
 │
 ├── contracts/                    # 2. 🤝 KHẾ ƯỚC DỮ LIỆU & API GIAO TIẾP
-│   ├── README.md                 # - Tổng quan nguyên tắc thiết kế API
-│   └── api/                      # - Chi tiết các REST & SSE Endpoints giữa các services
+│   ├── README.md                 # - Tổng quan nguyên tắc thiết kế API & tham chiếu schema các dịch vụ
+│   └── ../architecture/data-models.md # - Database Schemas (PostgreSQL & SQLite Staging)
 │
 ├── features/                     # 3. 🚀 ĐẶC TẢ TÍNH NĂNG THEO VÒNG ĐỜI
 │   ├── README.md                 # - Bảng trạng thái tính năng (Backlog, In-progress, Released)

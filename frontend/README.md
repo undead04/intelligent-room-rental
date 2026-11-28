@@ -10,7 +10,7 @@ Giao diện người dùng cho **Hệ Thống Hỗ Trợ Quyết Định Thuê P
 * **Thư viện UI**: [React 19](https://react.dev/)
 * **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
 * **Ngôn ngữ**: TypeScript 5
-* **Font & Icon**: Plus Jakarta Sans, Google Material Symbols Outlined
+* **Font & Icon**: Be Vietnam Pro, Plus Jakarta Sans, Google Material Symbols Outlined
 * **API Communication**: Fetch API kết nối FastAPI backend
 
 ---
@@ -36,7 +36,7 @@ frontend/
 │   │   │   ├── _components/     # DetailBreadcrumb, LandlordCard, SimilarListings...
 │   │   │   └── _hooks/          # useListingDetail, useSimilarListings
 │   │   ├── tim-kiem-ai/         # Không gian làm việc AI Agent (/tim-kiem-ai)
-│   │   │   ├── page.tsx         # Giao diện 3 cột: Chat AI, Danh sách phòng Rerank, Bản đồ & Giải thích MCDM
+│   │   │   ├── page.tsx         # Giao diện 3 cột: Chat AI, Danh sách phòng Rerank, Bản đồ & Đánh giá tiêu chí
 │   │   │   ├── types.ts         # Types riêng cho AI Workspace
 │   │   │   ├── _components/     # AiChatPanel, RoomResultsPanel, RoomMapPanel, AgentInsightPanel
 │   │   │   └── _hooks/          # useAiChat
@@ -54,7 +54,6 @@ frontend/
 │   └── types/                   # Định nghĩa kiểu dữ liệu TypeScript
 │       ├── dto/                 # Data Transfer Objects đồng bộ 1-1 với Backend (ListingDto, RoomTypeDto, PriceStatsDto...)
 │       └── index.ts             # View-models & types chung cho UI
-├── .env.example                 # Mẫu cấu hình biến môi trường
 ├── package.json                 # Khai báo thư viện & scripts
 ├── tsconfig.json                # Cấu hình TypeScript
 └── README.md                    # Tài liệu hướng dẫn Frontend
@@ -72,10 +71,10 @@ frontend/
    - Sắp xếp linh hoạt: Tin mới nhất, Giá tăng dần/giảm dần, Diện tích.
    - Phân trang kết quả tìm kiếm với URL query params đồng bộ.
 3. **Không Gian Tìm Kiếm & Ra Quyết Định Cùng AI (`/tim-kiem-ai`)**:
-   - Giao diện 3 cột trực quan: Khung hội thoại đa lượt (`AiChatPanel`), Danh sách phòng được xếp hạng theo điểm phù hợp `matchScore` (`RoomResultsPanel`), Bản đồ tương tác (`RoomMapPanel`) và Bảng phân tích lý do đề xuất & đánh đổi (`AgentInsightPanel`).
+   - Giao diện 3 cột trực quan: Khung hội thoại đa lượt (`AiChatPanel`), Danh sách phòng được xếp hạng theo điểm phù hợp `matchScore` (`RoomResultsPanel`), Bản đồ tương tác (`RoomMapPanel`) và Bảng đánh giá độ phù hợp theo từng tiêu chí (`AgentInsightPanel`).
 4. **Chi Tiết Phòng Trọ (`/phong-tro/[id]`)**:
-   - Thư viện hình ảnh thực tế, mô tả chi tiết, giá thuê, tiền cọc.
-   - **Đánh giá Giá, An toàn & Tiện ích thông minh**: Hiển thị điểm hợp lý giá (`price_score`), điểm an toàn (`safety_score`), điểm tiện nghi tổng thể (`amenity_overall`) và các concept tiện ích (`concept_scores`).
+   - Thư viện hình ảnh thực tế, mô tả chi tiết, bản đồ vị trí, thông số cốt lõi (diện tích, loại phòng, nội thất, tiền cọc).
+   - **Tiện ích & Trang thiết bị thông minh**: Trích xuất từ `concept_scores` theo bộ 17 mã tiện ích chuẩn (`AmenityKey`) chia làm 3 nhóm (*Tiện ích phòng*, *Quy định & Lối sống*, *An ninh & An toàn*), chỉ hiển thị các tiện ích phòng hiện có.
    - Thông tin người đăng tin / chủ trọ và gợi ý phòng tương tự (`SimilarListings`).
 5. **Tra Cứu & Báo Cáo Biến Động Giá (`/tra-cuu-gia-tro`)**:
    - Báo cáo thời gian thực về giá trung bình thị trường, mức độ biến động giá theo tháng và khu vực sôi động nhất (Hotspot).
@@ -97,12 +96,8 @@ npm install
 
 ### 3. Cấu hình biến môi trường
 
-Tạo file `.env` (hoặc `.env.local`) từ `.env.example`:
-```bash
-cp .env.example .env.local
-```
+Tạo file `.env.local` trong thư mục `frontend/` với nội dung:
 
-Nội dung file `.env.local`:
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
 NEXT_PUBLIC_AI_AGENT_URL=http://localhost:8001
@@ -133,5 +128,5 @@ Mở trình duyệt và truy cập: [http://localhost:3000](http://localhost:300
 
 ## 🔗 Liên Kết Với Backend
 
-Frontend giao tiếp trực tiếp với Backend FastAPI thông qua module [`src/lib/api/client.ts`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/frontend/src/lib/api/client.ts). 
+Frontend giao tiếp trực tiếp với Backend FastAPI thông qua module [`src/lib/api/client.ts`](src/lib/api/client.ts). 
 Đảm bảo Backend đang được khởi chạy ở cổng `8000` trước khi thao tác các tính năng tìm kiếm, phân tích và chi tiết phòng.
