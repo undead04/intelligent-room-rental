@@ -26,12 +26,12 @@ from domain.budget import (
     propose_budget,
 )
 from domain.enums import Amenity, RoomType, normalize_room_type
-from domain.filters import renumber
 from domain.schemas import (
     MarketContext,
     RoomItem,
     UserPreferenceState,
     format_vnd_million,
+    renumber,
 )
 from intelligence.payload_builder import compact_room
 from tools.housing_tools import fetch_price_stats

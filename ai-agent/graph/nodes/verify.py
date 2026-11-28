@@ -280,8 +280,9 @@ def make_verify_node(deps: Deps):
                 if is_advisory_step:
                     if non_retryable_trace_fail or not str(final_text).strip():
                         update["final_text"] = (
-                            "Hệ thống chưa xác thực được đầy đủ dữ liệu tư vấn hoặc thống kê giá thực tế cho yêu cầu này. "
-                            "Bạn vui lòng thử lại hoặc nêu rõ tên quận/huyện cần tra cứu nhé."
+                            "⚠️ **Chưa thể xác thực đầy đủ dữ liệu tư vấn**\n\n"
+                            "- Hệ thống chưa xác thực được dữ liệu tư vấn hoặc thống kê giá thực tế cho yêu cầu này.\n"
+                            "- Bạn vui lòng thử lại hoặc nêu rõ **tên quận/huyện** cần tra cứu nhé!"
                         )
                         if "cond_no_unrequested_search" in failure_cids:
                             update["retrieved_rooms"] = []
@@ -299,13 +300,18 @@ def make_verify_node(deps: Deps):
                         update["final_text"] = (
                             reply_when_no_rooms(state, session)
                             if (session is not None and not _has_fake_success_claim(str(final_text)) and not non_retryable_trace_fail)
-                            else "Hệ thống chưa truy xuất được dữ liệu phòng thực tế cho yêu cầu này (thiếu xác nhận thực thi công cụ/trạng thái 0 phòng). Bạn vui lòng thử lại hoặc điều chỉnh tiêu chí tìm kiếm."
+                            else (
+                                "⚠️ **Chưa truy xuất được dữ liệu phòng thực tế**\n\n"
+                                "- Hệ thống chưa nhận được xác nhận thực thi công cụ hoặc trạng thái hiện tại là **0 phòng**.\n"
+                                "- Bạn vui lòng thử lại hoặc điều chỉnh **tiêu chí tìm kiếm** nhé!"
+                            )
                         )
                         fallback_used = True
                 else:
                     update["final_text"] = (
-                        "Hệ thống phát hiện kết quả hiện tại chưa thỏa mãn đầy đủ điều kiện kiểm định DoD "
-                        f"({'; '.join(all_issues[:2])}). Bạn vui lòng điều chỉnh lại tiêu chí tìm kiếm hoặc xác nhận yêu cầu để mình lọc lại chính xác hơn."
+                        "⚠️ **Kết quả chưa đạt điều kiện kiểm định**\n\n"
+                        f"- Lý do: `{'; '.join(all_issues[:2])}`\n"
+                        "- Bạn vui lòng điều chỉnh lại **tiêu chí tìm kiếm** hoặc xác nhận yêu cầu để mình lọc lại chính xác hơn."
                     )
                     if "cond_no_unrequested_search" in failure_cids:
                         update["retrieved_rooms"] = []
@@ -325,8 +331,8 @@ def make_verify_node(deps: Deps):
                     if is_advisory_step:
                         next_decision = "stop_and_report"
                         update["final_text"] = (
-                            "Rất tiếc, hiện hệ thống chưa thể xác thực đầy đủ thông tin tư vấn cho câu hỏi này. "
-                            "Bạn vui lòng thử hỏi lại cụ thể hơn nhé."
+                            "⚠️ **Chưa thể xác thực đầy đủ thông tin tư vấn**\n\n"
+                            "- Bạn vui lòng thử hỏi lại **cụ thể hơn** để mình kiểm tra lại nhé!"
                         )
                     elif not rooms:
                         next_decision = "stop_and_report"
@@ -336,7 +342,10 @@ def make_verify_node(deps: Deps):
                         update["final_text"] = (
                             reply_when_no_rooms(state, session)
                             if session is not None and not _has_fake_success_claim(str(final_text))
-                            else "Rất tiếc, hiện chưa có dữ liệu phòng phù hợp được xác thực. Vui lòng thử lại với khu vực hoặc ngân sách khác."
+                            else (
+                                "⚠️ **Chưa có dữ liệu phòng phù hợp được xác thực**\n\n"
+                                "- Bạn vui lòng thử lại với **khu vực** hoặc **ngân sách** khác nhé!"
+                            )
                         )
                     elif state.get("is_followup"):
                         next_decision = "fallback_template"

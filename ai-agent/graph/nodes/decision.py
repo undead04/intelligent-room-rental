@@ -158,7 +158,11 @@ def _detail_from_room_item(room: Any) -> dict[str, Any]:
 def followup_fallback_reply(room: Optional[Any], details: Optional[dict[str, Any]] = None) -> str:
     """Fallback an toàn khi việc giải đáp chi tiết phòng gặp lỗi, trích xuất thông tin thực tế từ dữ liệu phòng."""
     if not room:
-        return "Rất tiếc, Homigo chưa thể tải thông tin chi tiết của phòng này. Bạn vui lòng thử lại hoặc liên hệ trực tiếp chủ trọ nhé."
+        return (
+            "⚠️ **Chưa thể tải thông tin chi tiết phòng**\n\n"
+            "- Bạn vui lòng thử lại sau ít phút.\n"
+            "- Hoặc liên hệ trực tiếp **chủ trọ** để xác nhận thông tin nhé!"
+        )
     title = (details and details.get("title")) or getattr(room, "title", "phòng trọ")
     addr = (details and details.get("address")) or getattr(room, "address", "")
     price_val = (details and details.get("price_million")) or (getattr(room, "priceNum", 0) / 1e6 if getattr(room, "priceNum", 0) else "Thoả thuận")

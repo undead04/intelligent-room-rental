@@ -247,9 +247,11 @@ def test_vague_location_goes_to_clarification_with_suggestions():
 
 
 def test_everything_degrades_when_llm_is_unavailable():
+    from graph.nodes.clarification import FALLBACK_TEXT
+
     h = Harness(None, THREE)
     r = h.turn("tìm phòng giá rẻ gần UIT")
-    assert r.need_clarification and "chia sẻ cụ thể" in r.text_reply and h.search_calls == []
+    assert r.need_clarification and r.text_reply == FALLBACK_TEXT and "**Homigo AI**" in r.text_reply and h.search_calls == []
     r2 = h.turn("hop dong thue tro can luu y gi?")
     assert r2.text_reply and r2.need_clarification
 

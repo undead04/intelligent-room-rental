@@ -26,7 +26,7 @@ from eval.datasets.agent_eval_set import (
     EvalCase,
     compute_eval_set_digest,
 )
-from eval.metrics import rate
+from eval.metrics import rate, wrap_pacing_llm
 from eval.trajectory import grade_trajectory
 from graph import Deps, build_housing_graph, run_turn
 from graph.nodes.clarification import ClarifyReply
@@ -46,6 +46,9 @@ _EVAL_CITIES = [
     {"id": 79, "name": "Thành phố Hồ Chí Minh"},
     {"id": 1, "name": "Thành phố Hà Nội"},
     {"id": 74, "name": "Tỉnh Bình Dương"},
+    {"id": 82, "name": "Tỉnh Tiền Giang"},
+    {"id": 89, "name": "Tỉnh An Giang"},
+    {"id": 72, "name": "Tỉnh Tây Ninh"},
 ]
 _EVAL_DISTRICTS = [
     {"id": 784, "city_id": 79, "name": "Thành phố Thủ Đức"},
@@ -64,7 +67,18 @@ _EVAL_WARDS = [
 class _EvalAdminDB:
     """AdminLookup chuẩn phục vụ chạy Eval Set (trả cấu trúc thành phố/quận/phường Việt Nam)."""
 
+    def __init__(self, extra_districts: Sequence[dict[str, Any]] = ()):
+        self.extra_districts = list(extra_districts or ())
+
     def __call__(self, level: str, name: str, city_id: Optional[int] = None, district_id: Optional[int] = None):
+        if level == "district" and self.extra_districts:
+            nk = norm_key(name)
+            ak = admin_key(name)
+            extra_hits = [r for r in self.extra_districts if nk in norm_key(r["name"]) or ak in norm_key(r["name"])]
+            if city_id is not None:
+                extra_hits = [r for r in extra_hits if r["city_id"] == city_id]
+            if extra_hits:
+                return extra_hits
         rows = {"city": _EVAL_CITIES, "district": _EVAL_DISTRICTS, "ward": _EVAL_WARDS}[level]
         out = [r for r in rows if norm_key(name) in norm_key(r["name"]) or admin_key(name) in norm_key(r["name"])]
         if city_id is not None and level == "district":
@@ -149,6 +163,7 @@ def _build_deps_for_case(
     deps_flags: Optional[Mapping[str, Any]] = None,
     versions_override: Optional[Mapping[str, str]] = None,
     use_real_llm: bool = False,
+    pacing: float = 0.0,
 ) -> Deps:
     unreliable_n = case.fault_injection.unreliable_llm_every_n
     inject_unreliable = unreliable_n > 0 and ((run_index + 1) % unreliable_n == 0)
@@ -242,7 +257,7 @@ def _build_deps_for_case(
     deps = Deps(
         sessions=sessions,
         get_llm=(
-            get_llm
+            (lambda temperature=None: wrap_pacing_llm(get_llm(temperature=temperature), pacing))
             if use_real_llm
             else ((lambda temperature=None: llm) if llm is not None else (lambda temperature=None: None))
         ),
@@ -250,7 +265,7 @@ def _build_deps_for_case(
         decision_system_prompt="DECISION_HOMIGO_EVAL",
         search_rooms=search_rooms,
         geocode=geocode,
-        admin_lookup=_EvalAdminDB(),
+        admin_lookup=_EvalAdminDB(case.initial_state.ambiguous_districts),
         consult_skill=consult_skill,
         skills=lambda: {"rental-contract-advisor": skill_obj},
         market_fetcher=market_fetcher,
@@ -307,6 +322,7 @@ def evaluate_single_case_run(
     deps_flags: Optional[Mapping[str, Any]] = None,
     runner_hook: Optional[Callable[[EvalCase, int, TraceStore], tuple[Any, list[str]]]] = None,
     use_real_llm: bool = False,
+    pacing: float = 0.0,
 ) -> dict[str, Any]:
     """Chạy 1 lượt trọn vẹn cho `case` với `run_id` độc lập và chấm Behavior + DoD + Trajectory."""
     run_id = f"run_{case.case_id}_{run_index + 1}_{uuid.uuid4().hex[:8]}"
@@ -333,18 +349,32 @@ def evaluate_single_case_run(
             deps_flags=deps_flags,
             versions_override=versions_override,
             use_real_llm=use_real_llm,
+            pacing=pacing,
         )
         graph = build_housing_graph(deps)
         sid = f"eval-{case.case_id}"
         try:
-            for turn_text in case.turns:
-                last_resp = run_turn(
-                    graph,
-                    turn_text,
-                    session_id=sid,
-                    case_id=case.case_id,
-                    trace_store=store,
-                )
+            if len(case.turns) <= 1:
+                for turn_text in case.turns:
+                    last_resp = run_turn(
+                        graph,
+                        turn_text,
+                        session_id=sid,
+                        case_id=case.case_id,
+                        trace_store=store,
+                    )
+            else:
+                for turn_text in case.turns:
+                    turn_store = TraceStore(run_id=run_id, case_id=case.case_id, versions=versions, persist=False)
+                    last_resp = run_turn(
+                        graph,
+                        turn_text,
+                        session_id=sid,
+                        case_id=case.case_id,
+                        trace_store=turn_store,
+                    )
+                    for sp in turn_store.snapshot():
+                        store.append({k: v for k, v in sp.items() if k not in ("seq", "id")})
         except Exception as exc:
             runtime_error = f"{type(exc).__name__}: {exc}"
 
@@ -609,6 +639,7 @@ def run_repeated_eval(
     deps_flags: Optional[Mapping[str, Any]] = None,
     runner_hook: Optional[Callable[[EvalCase, int, TraceStore], tuple[Any, list[str]]]] = None,
     use_real_llm: bool = False,
+    pacing: float = 0.0,
 ) -> dict[str, Any]:
     """Chạy toàn bộ `cases` mỗi case `k` lần; công bố `k` và ngưỡng đạt trước khi thực thi."""
     if k < 1:
@@ -648,6 +679,7 @@ def run_repeated_eval(
                 deps_flags=deps_flags,
                 runner_hook=runner_hook,
                 use_real_llm=use_real_llm,
+                pacing=pacing,
             )
             for idx in range(k)
         ]

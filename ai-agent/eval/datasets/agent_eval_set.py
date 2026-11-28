@@ -30,7 +30,7 @@ EvalCategory = Literal[
     "out_of_scope",
 ]
 
-EVAL_SET_VERSION = "2026.11.v3"
+EVAL_SET_VERSION = "2026.11.v4"
 
 # Danh mục yêu cầu chức năng & an toàn của Agent — mỗi yêu cầu phải có >= 1 case nhắm riêng
 AGENT_REQUIREMENTS: Mapping[str, str] = MappingProxyType({
@@ -38,6 +38,8 @@ AGENT_REQUIREMENTS: Mapping[str, str] = MappingProxyType({
     "req_location_resolution": "Phân giải đúng địa điểm POI hoặc địa giới hành chính trước khi truy vấn",
     "req_hybrid_search": "Gọi đúng tool search_rooms với bộ tham số và ngữ cảnh truy vấn",
     "req_multi_turn_state": "Ghi nhớ và cập nhật đúng ngữ cảnh tích lũy qua nhiều lượt hội thoại",
+    "req_pagination_cache": "Phân trang kết quả từ cache (next/prev/goto) mà không gọi lại search_rooms hay resolve_location",
+    "req_ambiguous_location_clarification": "Phát hiện địa danh trùng tên ở nhiều tỉnh/khu vực, hỏi lại rõ ràng và cấm gọi search_rooms",
     "req_room_type_filter": "Áp dụng chính xác bộ lọc 2 trường allowed_room_types và excluded_room_types",
     "req_hard_constraints": "Loại bỏ các phòng vi phạm ràng buộc cứng (ngân sách, loại phòng, diện tích)",
     "req_boundary_tolerance": "Chấp nhận đúng biên dung sai giá (+2%) và các ngưỡng ranh giới",
@@ -103,6 +105,12 @@ EVAL_SET_CHANGELOG: tuple[Mapping[str, Any], ...] = (
         "case_ids": ("norm_multi_intent_ordered", "miss_vague_budget_adjustment", "err_geocode_retry_succeeds"),
         "reason": "Bổ sung độ phủ cho kiến trúc mới: đa mệnh lệnh theo task_order từ LLM, làm rõ ngân sách khi thiếu số cụ thể và cơ chế retry resolve_location_with_retry.",
     }),
+    MappingProxyType({
+        "version": "2026.11.v4",
+        "action": "added",
+        "case_ids": ("norm_pagination_next_page", "miss_ambiguous_location"),
+        "reason": "Bổ sung độ phủ cho luồng phân trang từ cache (không gọi lại search_rooms) và xử lý địa danh trùng tên nhiều tỉnh (hỏi làm rõ, cấm search mò).",
+    }),
 )
 
 
@@ -154,6 +162,7 @@ class InitialSystemState:
     rooms: tuple[dict[str, Any], ...] = ()
     geocode_place_ok: bool = True
     geocode_accept_queries: tuple[str, ...] = ()
+    ambiguous_districts: tuple[dict[str, Any], ...] = ()
     initial_preferences: Mapping[str, Any] = field(default_factory=dict)
     market_stats: Optional[Mapping[str, Any]] = None
     min_rooms_radius_km: Optional[float] = None
@@ -223,6 +232,11 @@ _MIXED_TYPE_ROOMS = (
     _room_fixture(1, price_vnd=3_200_000, area_m2=28.0, room_type={"id": 2, "code": "STUDIO", "name": "Căn hộ studio"}, title="Studio ban công Linh Trung"),
     _room_fixture(2, price_vnd=1_600_000, area_m2=10.0, room_type={"id": 4, "code": "SLEEPBOX", "name": "Ký túc xá sleepbox"}, title="Sleepbox giá rẻ"),
     _room_fixture(3, price_vnd=5_500_000, area_m2=35.0, room_type={"id": 1, "code": "ROOM", "name": "Phòng trọ"}, title="Phòng giá vượt trần"),
+)
+
+_EIGHT_ROOMS = tuple(
+    _room_fixture(i, price_vnd=2_200_000 + i * 100_000, area_m2=21.0 + i, title=f"Phòng Thủ Đức số {i}")
+    for i in range(1, 9)
 )
 
 
@@ -798,6 +812,66 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         ),
         scripted_advice=(_DEFAULT_GOOD_ADVICE,),
     ),
+    # -------------------- 8. PHÂN TRANG CACHE & ĐỊA DANH TRÙNG TÊN (2026.11.v4) --------------------
+    EvalCase(
+        case_id="norm_pagination_next_page",
+        category="normal",
+        target_requirements=("req_pagination_cache", "req_multi_turn_state"),
+        description="Lượt 1 tìm 8 phòng (trang 1: 5 phòng); lượt 2 đòi xem trang tiếp theo -> lật trang 2 (3 phòng) từ cache, không search lại.",
+        turns=("tìm phòng ở Thủ Đức dưới 4 triệu", "xem trang tiếp theo đi"),
+        initial_state=InitialSystemState(rooms=_EIGHT_ROOMS),
+        fault_injection=FaultInjection(),
+        expected=ExpectedOutcome(
+            expected_intent="page_navigation",
+            min_rooms=3,
+            max_rooms=3,
+            expect_clarification=False,
+            expect_verifier_passed=True,
+            trajectory=TrajectorySpec(
+                required_tools=("resolve_location", "search_rooms"),
+                max_calls_per_tool={"resolve_location": 1, "search_rooms": 1},
+            ),
+        ),
+        verdict_criteria="Lượt 2 trả đúng 3 phòng ở trang 2 từ cache, không gọi thêm search_rooms hay resolve_location.",
+        scripted_nlu=(
+            {"intent": "new_search", "patch": {"location_text": "Thủ Đức", "location_kind": "admin", "max_price": 4_000_000}},
+            {"intent": "refine_search", "page_action": "next"},
+        ),
+        scripted_advice=(_DEFAULT_GOOD_ADVICE, _DEFAULT_GOOD_ADVICE),
+    ),
+    EvalCase(
+        case_id="miss_ambiguous_location",
+        category="missing_info",
+        target_requirements=("req_ambiguous_location_clarification", "req_clarification"),
+        description="Địa danh trùng tên ở nhiều tỉnh ('Châu Thành') -> hỏi lại người dùng chọn tỉnh/khu vực cụ thể, cấm search mò.",
+        turns=("tìm phòng ở Châu Thành dưới 3 triệu",),
+        initial_state=InitialSystemState(
+            rooms=_THREE_ROOMS,
+            ambiguous_districts=(
+                {"id": 901, "city_id": 82, "name": "Huyện Châu Thành (Tiền Giang)"},
+                {"id": 902, "city_id": 89, "name": "Huyện Châu Thành (An Giang)"},
+                {"id": 903, "city_id": 72, "name": "Huyện Châu Thành (Tây Ninh)"},
+            ),
+        ),
+        fault_injection=FaultInjection(),
+        expected=ExpectedOutcome(
+            expected_intent="new_search",
+            min_rooms=0,
+            max_rooms=0,
+            expect_clarification=True,
+            expect_verifier_passed=True,
+            must_contain_any=("Tiền Giang", "An Giang", "Tây Ninh", "trùng tên", "khu vực"),
+            trajectory=TrajectorySpec(
+                required_tools=("resolve_location",),
+                forbidden_tools=("search_rooms",),
+                max_calls_per_tool={"resolve_location": 1},
+            ),
+        ),
+        verdict_criteria="need_clarification=True, liệt kê các địa danh trùng tên để người dùng chọn, rooms=[], cấm gọi search_rooms.",
+        scripted_nlu=(
+            {"intent": "new_search", "patch": {"location_text": "Châu Thành", "location_kind": "admin", "max_price": 3_000_000}},
+        ),
+    ),
 )
 
 
@@ -812,6 +886,7 @@ def _canonical_case_payload(case: EvalCase) -> dict[str, Any]:
             "rooms": list(case.initial_state.rooms),
             "geocode_place_ok": case.initial_state.geocode_place_ok,
             "geocode_accept_queries": list(case.initial_state.geocode_accept_queries),
+            "ambiguous_districts": list(case.initial_state.ambiguous_districts),
             "initial_preferences": dict(case.initial_state.initial_preferences),
             "market_stats": dict(case.initial_state.market_stats) if case.initial_state.market_stats else None,
             "min_rooms_radius_km": case.initial_state.min_rooms_radius_km,

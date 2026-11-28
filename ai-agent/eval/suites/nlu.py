@@ -8,7 +8,7 @@ from typing import Any, Callable, Iterator, Optional
 
 from domain.schemas import UserPreferenceState
 from eval.datasets.nlu import CASES
-from eval.metrics import rate
+from eval.metrics import rate, wrap_pacing_llm
 from intelligence.nlu import PreferencePatch, Priorities, TurnAnalysis, analyze_turn
 from utils.text import norm_key
 
@@ -22,6 +22,14 @@ triggers: [hợp đồng, đặt cọc, hoàn cọc, giữ cọc, cọc]
 x
 """
 
+MARKET_PRICE_SKILL_MD = """---
+name: market-price-advisor
+description: Kỹ năng tra cứu thống kê giá phòng trọ thực tế (giá trung bình, thấp nhất, cao nhất) theo quận/huyện hoặc tỉnh/thành phố.
+triggers: [giá trung bình, mặt bằng giá, giá thuê trung bình, thống kê giá]
+---
+x
+"""
+
 
 def _pref(ctx: dict) -> UserPreferenceState:
     return UserPreferenceState(location_text=ctx.get("location_text"), max_price=ctx.get("max_price"), amenities=ctx.get("amenities") or [])
@@ -29,12 +37,14 @@ def _pref(ctx: dict) -> UserPreferenceState:
 
 @contextlib.contextmanager
 def eval_skills() -> Iterator[dict]:
-    """Một skill hợp đồng cố định để kiểm thử NLU."""
+    """Bộ skill cố định (hợp đồng + mặt bằng giá) để kiểm thử NLU."""
     from skills import skills_discovery as sd
 
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "rental-contract-advisor").mkdir()
         (Path(d) / "rental-contract-advisor" / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+        (Path(d) / "market-price-advisor").mkdir()
+        (Path(d) / "market-price-advisor" / "SKILL.md").write_text(MARKET_PRICE_SKILL_MD, encoding="utf-8")
         old = sd.SKILL_DIRS
         sd.SKILL_DIRS = [Path(d)]
         sd.clear_cache()
@@ -184,6 +194,7 @@ def evaluate(analyzer: Analyzer, cases: Optional[list[dict]] = None) -> dict:
     }
 
 
-def run_llm(model: Any) -> dict:
+def run_llm(model: Any, pacing: float = 0.0) -> dict:
+    paced = wrap_pacing_llm(model, pacing)
     with eval_skills() as skills:
-        return evaluate(llm_analyzer(model, skills))
+        return evaluate(llm_analyzer(paced, skills))

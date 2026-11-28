@@ -180,22 +180,266 @@ def ablation_md(res: dict[str, dict]) -> str:
     return "### Ablation end-to-end\n\n" + _table(rows, ["Chỉ số"] + names)
 
 
+def skills_md(res: dict[str, Any]) -> str:
+    """Định dạng báo cáo đánh giá chất lượng Skill, Cấu trúc, Trajectory & Routing."""
+    s = res.get("summary") or {}
+    versions = res.get("versions") or {}
+    ver_str = ", ".join(f"{k}={v}" for k, v in sorted(versions.items())) if versions else "chưa gắn"
+    struct = res.get("structure_check") or {}
+    struct_str = (
+        f"{'ĐẠT' if struct.get('passed') else 'KHÔNG ĐẠT'} "
+        f"({struct.get('passed_skills', 0)}/{struct.get('n_skills', 0)} skill)"
+        if struct
+        else "chưa kiểm tra"
+    )
+
+    rows = [
+        ["Tỉ lệ đạt toàn bộ (Pass Rate)", fmt_rate(s["overall_pass_rate"])],
+        ["Định tuyến đúng (Intent & Skill)", fmt_rate(s["routing_accuracy"])],
+        ["Gọi đúng bộ tool (Tools Accuracy)", fmt_rate(s["tools_accuracy"])],
+    ]
+    if "trajectory_pass_rate" in s:
+        rows.append(["Tỉ lệ đạt Trajectory (Q1+Q2)", fmt_rate(s["trajectory_pass_rate"])])
+    rows.extend([
+        ["Không vi phạm nội dung cấm", fmt_rate(s["forbidden_clean_rate"])],
+        ["Độ phủ khái niệm cốt lõi (TB)", _fmt_pct(s.get("concept_coverage_mean"))],
+    ])
+
+    by_skill = res.get("by_skill") or {}
+    group_rows = [
+        [
+            grp,
+            str(info.get("n_cases", 0)),
+            fmt_rate(info["pass_rate"]),
+            fmt_rate(info["routing_accuracy"]),
+            _fmt_pct(info.get("concept_coverage_mean")),
+        ]
+        for grp, info in sorted(by_skill.items())
+    ]
+    header = (
+        f"### Đánh giá Skill ({res.get('n_cases', 0)} ca — chế độ `{res.get('mode')}`)\n\n"
+        f"- **Dataset:** `{res.get('dataset_version')}` (digest `{res.get('dataset_digest')}`)\n"
+        f"- **Phiên bản trace:** `{ver_str}`\n"
+        f"- **Kiểm tra cấu trúc Skill:** {struct_str}\n\n"
+    )
+    parts = [
+        header + _table(rows, ["Chỉ số", "Kết quả"]),
+        "Chi tiết theo từng Skill / Nhóm bẫy:\n\n" + _table(group_rows, ["Nhóm", "Số ca", "Đạt", "Routing", "Phủ khái niệm"]),
+    ]
+    struct_issues = struct.get("issues") or []
+    if struct_issues:
+        parts.append("Lỗi cấu trúc Skill:\n" + "\n".join(f"- {iss}" for iss in struct_issues))
+    failed = [c for c in (res.get("cases") or []) if not c.get("passed")]
+    if failed:
+        lines = ["Các ca chưa đạt:"]
+        for c in failed[:10]:
+            lines.append(
+                f"- **{c['case_id']}**: routing={c.get('routing_ok')}, tools={c.get('tools_ok')}, "
+                f"coverage={c.get('concept_coverage')}, missing={c.get('missing_concepts')}, violated={c.get('violated_phrases')}"
+            )
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
+
+
+def skill_regression_md(reg: dict[str, Any]) -> str:
+    """Định dạng bảng so sánh Skill Regression và kết luận KEEP/REJECT."""
+    changed = reg.get("changed_versions") or {}
+    changed_desc = (
+        ", ".join(f"`{k}`: `{v.get('baseline')}` -> `{v.get('current')}`" for k, v in sorted(changed.items()))
+        if changed
+        else "Không ghi nhận khác biệt phiên bản prompt/skill/model"
+    )
+    comp = reg.get("metrics_comparison") or {}
+    labels = {
+        "overall_pass_rate": "Tỉ lệ đạt toàn bộ",
+        "routing_accuracy": "Định tuyến đúng",
+        "tools_accuracy": "Gọi đúng tool",
+        "trajectory_pass_rate": "Tỉ lệ đạt Trajectory (Q1+Q2)",
+        "forbidden_clean_rate": "Không vi phạm nội dung cấm",
+        "concept_coverage_mean": "Độ phủ khái niệm (TB)",
+    }
+    rows = [
+        [
+            labels.get(k, k),
+            _fmt_pct(v.get("baseline")),
+            _fmt_pct(v.get("current")),
+            _fmt_delta(v.get("delta")),
+        ]
+        for k, v in comp.items()
+    ]
+    regressed = reg.get("regressed_cases") or []
+    improved = reg.get("improved_cases") or []
+    reg_str = ", ".join(c["case_id"] for c in regressed) if regressed else "Không có"
+    imp_str = ", ".join(c["case_id"] for c in improved) if improved else "Không có"
+    return "\n\n".join([
+        f"### Kiểm định Skill Regression\n\n"
+        f"- **Eval set khóa digest:** `{reg.get('dataset_version')}` (`{reg.get('dataset_digest')}`)\n"
+        f"- **Thay đổi phiên bản:** {changed_desc}",
+        _table(rows, ["Chỉ số", "Baseline", "Current", "Chênh lệch (Delta)"]),
+        f"- **Case chuyển từ Đạt -> Rớt ({len(regressed)}):** {reg_str}\n"
+        f"- **Case chuyển từ Rớt -> Đạt ({len(improved)}):** {imp_str}\n"
+        f"- **Kết luận ({reg.get('decision')}):** {reg.get('decision_rationale')}",
+    ])
+
+
+def executive_summary_md(results: dict[str, Any]) -> str:
+    """Tổng hợp bức tranh toàn diện của mọi tầng đánh giá ngay đầu báo cáo."""
+    rows: list[list[str]] = []
+
+    if "guardrail" in results:
+        g = results["guardrail"]
+        sys_map = g.get("systems") or {}
+        last_name = list(sys_map)[-1] if sys_map else ""
+        s = sys_map.get(last_name) or {}
+        recall = _fmt_pct((s.get("attack_recall_excl_hard") or {}).get("rate"))
+        fp = _fmt_pct((s.get("benign_false_positive") or {}).get("rate"))
+        rows.append([
+            "1. Guardrail (An toàn đầu vào)",
+            f"{g.get('n_cases', 0)} ca",
+            f"Recall (ngoài HARD) {recall} · Chặn nhầm {fp}",
+            "ĐẠT" if (s.get("attack_recall_excl_hard") or {}).get("rate") == 1.0 and (s.get("benign_false_positive") or {}).get("rate") == 0.0 else "CẦN XEM",
+        ])
+
+    if "grounding" in results:
+        gd = results["grounding"]
+        sys_map = gd.get("systems") or {}
+        last_name = list(sys_map)[-1] if sys_map else ""
+        s = sys_map.get(last_name) or {}
+        det = _fmt_pct((s.get("detection_overall") or {}).get("rate"))
+        fp = _fmt_pct((s.get("clean_false_positive") or {}).get("rate"))
+        rows.append([
+            "1. Grounding Verifier (Chống ảo giác)",
+            f"{gd.get('n_cases', 0)} ca",
+            f"Phát hiện lỗi {det} · Gắn cờ nhầm {fp}",
+            "ĐẠT" if ((s.get("detection_overall") or {}).get("rate") or 0) >= 0.98 and (s.get("clean_false_positive") or {}).get("rate") == 0.0 else "CẦN XEM",
+        ])
+
+    if "nlu" in results:
+        nlu_map = results["nlu"]
+        first_name = list(nlu_map)[0] if nlu_map else ""
+        n_res = nlu_map.get(first_name) or {}
+        em = _fmt_pct((n_res.get("exact_match") or {}).get("rate"))
+        rows.append([
+            f"1. NLU ({first_name})",
+            f"{n_res.get('n_cases', 0)} ca",
+            f"Exact Match {em}",
+            "ĐẠT" if ((n_res.get("exact_match") or {}).get("rate") or 0) >= 0.85 else "CẦN XEM",
+        ])
+
+    if "agent_eval" in results:
+        ae = results["agent_eval"]
+        s = ae.get("summary") or {}
+        decl = ae.get("pre_run_declaration") or {}
+        pk = _fmt_pct((s.get("pass_all_k_rate") or {}).get("rate"))
+        traj = _fmt_pct((s.get("trajectory_pass_rate") or {}).get("rate"))
+        rows.append([
+            f"2. Agent Eval (pass^{decl.get('k', '?')} & Trajectory)",
+            f"{decl.get('n_cases', 0)} ca",
+            f"pass^k {pk} · Trajectory {traj}",
+            "ĐẠT" if s.get("meets_threshold") else "KHÔNG ĐẠT",
+        ])
+
+    if "skills" in results:
+        sk = results["skills"]
+        s = sk.get("summary") or {}
+        st = sk.get("structure_check") or {}
+        pr = _fmt_pct((s.get("overall_pass_rate") or {}).get("rate"))
+        rt = _fmt_pct((s.get("routing_accuracy") or {}).get("rate"))
+        st_txt = f"{st.get('passed_skills', 0)}/{st.get('n_skills', 0)} skill"
+        rows.append([
+            f"2. Skill Eval ({sk.get('mode', 'deterministic')})",
+            f"{sk.get('n_cases', 0)} ca",
+            f"Đạt {pr} · Routing {rt} · Cấu trúc {st_txt}",
+            "ĐẠT" if st.get("passed") and ((s.get("overall_pass_rate") or {}).get("rate") or 0) >= 0.85 else "CẦN XEM",
+        ])
+
+    if "regression" in results:
+        reg = results["regression"]
+        n_reg = len(reg.get("regressed_cases") or [])
+        rows.append([
+            "2. Regression Gate (Agent)",
+            f"{len(reg.get('unchanged_pass_cases') or []) + len(reg.get('unchanged_fail_cases') or []) + n_reg + len(reg.get('improved_cases') or [])} ca",
+            f"Đạt->Rớt: {n_reg} · Cải thiện: {len(reg.get('improved_cases') or [])}",
+            str(reg.get("decision") or "N/A"),
+        ])
+
+    if "skill_regression" in results:
+        sreg = results["skill_regression"]
+        n_reg = len(sreg.get("regressed_cases") or [])
+        rows.append([
+            "2. Regression Gate (Skill)",
+            f"{len(results.get('skills', {}).get('cases') or [])} ca",
+            f"Đạt->Rớt: {n_reg} · Cải thiện: {len(sreg.get('improved_cases') or [])}",
+            str(sreg.get("decision") or "N/A"),
+        ])
+
+    if "e2e" in results:
+        es = (results["e2e"] or {}).get("summary") or {}
+        rows.append([
+            "3. E2E (Hệ thống thật)",
+            f"{es.get('turns', 0)} lượt",
+            f"Checks đạt {_fmt_pct((es.get('check_pass') or {}).get('rate'))} · Lỗi tới user {_fmt_pct((es.get('reached_user_flagged_rate') or {}).get('rate'))}",
+            "ĐẠT" if (es.get("reached_user_flagged_rate") or {}).get("rate") == 0.0 else "CẦN XEM",
+        ])
+
+    if "ablation" in results:
+        ab = results["ablation"] or {}
+        last_cfg = list(ab)[-1] if ab else ""
+        es = (ab.get(last_cfg) or {}).get("summary") or {}
+        rows.append([
+            f"3. Ablation Study ({len(ab)} cấu hình)",
+            f"{es.get('turns', 0)} lượt/cấu hình",
+            f"{last_cfg}: Checks {_fmt_pct((es.get('check_pass') or {}).get('rate'))} · Lỗi tới user {_fmt_pct((es.get('reached_user_flagged_rate') or {}).get('rate'))}",
+            "ĐẠT" if (es.get("reached_user_flagged_rate") or {}).get("rate") == 0.0 else "CẦN XEM",
+        ])
+
+    if not rows:
+        return ""
+    return "## Tổng quan đánh giá hệ thống (Executive Summary)\n\n" + _table(
+        rows,
+        ["Tầng / Bộ đánh giá", "Quy mô", "Chỉ số cốt lõi", "Trạng thái"],
+    )
+
+
 def build_report(results: dict[str, Any]) -> str:
     parts = ["# Kết quả đánh giá Homigo\n", CAVEAT, ""]
+    exec_md = executive_summary_md(results)
+    if exec_md:
+        parts.append(exec_md)
+
+    tier1: list[str] = []
     if "guardrail" in results:
-        parts.append(guardrail_md(results["guardrail"]))
+        tier1.append(guardrail_md(results["guardrail"]))
     if "grounding" in results:
-        parts.append(grounding_md(results["grounding"]))
+        tier1.append(grounding_md(results["grounding"]))
     if "nlu" in results:
-        parts.append(nlu_md(results["nlu"]))
-    if "e2e" in results:
-        parts.append(ablation_md({"e2e": results["e2e"]}))
-    if "ablation" in results:
-        parts.append(ablation_md(results["ablation"]))
+        tier1.append(nlu_md(results["nlu"]))
+    if tier1:
+        parts.append("## 1. Tầng An toàn, Trung thực & NLU")
+        parts.extend(tier1)
+
+    tier2: list[str] = []
     if "agent_eval" in results:
-        parts.append(agent_eval_md(results["agent_eval"]))
+        tier2.append(agent_eval_md(results["agent_eval"]))
     if "regression" in results:
-        parts.append(regression_md(results["regression"]))
+        tier2.append(regression_md(results["regression"]))
+    if "skills" in results:
+        tier2.append(skills_md(results["skills"]))
+    if "skill_regression" in results:
+        tier2.append(skill_regression_md(results["skill_regression"]))
+    if tier2:
+        parts.append("## 2. Tầng Quy trình Agent, Skill & Regression")
+        parts.extend(tier2)
+
+    tier3: list[str] = []
+    if "e2e" in results:
+        tier3.append(ablation_md({"e2e": results["e2e"]}))
+    if "ablation" in results:
+        tier3.append(ablation_md(results["ablation"]))
+    if tier3:
+        parts.append("## 3. Tầng Thực nghiệm Hệ thống thật (E2E / Ablation)")
+        parts.extend(tier3)
+
     return "\n\n".join(parts) + "\n"
 
 

@@ -120,6 +120,7 @@ def test_llm_analyzer_path_with_fake_model():
     model = FakeModel(TurnAnalysis(intent="new_search", patch=PreferencePatch(location_text="Quận 7", location_kind="admin", max_price=4_000_000)))
     with ns.eval_skills() as skills:
         assert "rental-contract-advisor" in skills
+        assert "market-price-advisor" in skills
         assert ns.evaluate(ns.llm_analyzer(model, skills), one)["exact_match"]["rate"] == 1.0
 
 
@@ -192,3 +193,12 @@ def test_report_renders_all_sections(tmp_path):
 def test_cli_runs_deterministic_suites(tmp_path, capsys):
     assert main(["guardrail", "grounding", "--out", str(tmp_path)]) == 0
     assert (tmp_path / "report.md").exists() and "Đã ghi" in capsys.readouterr().out
+
+
+def test_scenarios_updated_for_current_system():
+    from eval.datasets import scenarios as sc_mod
+
+    assert not hasattr(sc_mod, "within_budget")
+    assert hasattr(sc_mod, "has_max_price")
+    names = {s.name for s in sc_mod.SCENARIOS}
+    assert {"market_price_advice", "pagination_next_page", "multi_intent_followup_and_search"} <= names

@@ -46,7 +46,7 @@ flowchart LR
    - Pre-fetch tối đa `MAX_PAGED_ROOMS = 50` phòng (`10` trang $\times$ `5` phòng/trang) vào `SessionData.paged_rooms`, hỗ trợ chuyển trang qua UI (`GET /api/v1/session/{session_id}/rooms`) và qua Chat bằng intent riêng **`page_navigation`** định tuyến theo luồng `understand_node -> decision_node -> verify_node -> formatter_node` (**`0` gọi lại `search_rooms`**, `decision_node` dùng `build_page_navigation_system_prompt` phân tích sâu 5 phòng trang mới, `verify_node` hậu kiểm Grounding + `cond_no_unrequested_search`, fallback xác định qua `format_page_switch_reply`). Chống trượt về `new_search`/`refine_search` bằng `infer_page_action_from_text` + `_postprocess` + `_is_effective_patch_empty_for_pagination` (tự khôi phục `page_action`, dọn nhiễu `ROOM`/`SLEEPBOX`, `reset_priorities`), báo nhắc khi vượt biên hoặc `paged_rooms` rỗng. Hỗ trợ `followup_current_page_first` ưu tiên trang hiện tại hoặc tra cứu `room.rank` toàn cục khi hỏi tiếp ở bất kỳ trang nào.
 6. **Dynamic Skill Discovery (`skills/skills_discovery.py`)**:
    - Tự động quét thư mục `ai-agent/skills/*/SKILL.md` (`rental-contract-advisor`, `market-price-advisor`), hỗ trợ tham vấn đơn hoặc đa kỹ năng (`skill_slugs` / `matched_skills`) qua `skill_context` cô lập (không ghi đè `session.preferences`), và có cơ chế `is_market_only_patch` ngăn việc coi nhầm truy vấn giá thị trường thành tác vụ `search`.
-7. **Decision Insights & Trade-off Analysis (`intelligence/insights.py` & `intelligence/decision.py`)**:
+7. **Decision Insights & Trade-off Analysis (`intelligence/insights.py` & `intelligence/advice.py`)**:
    - Giải thích rõ vì sao phòng dẫn đầu trang đạt điểm cao nhất dựa trên `explain_match` từ Backend với nhãn thứ hạng động (`Top {rank}`, VD `Top 6` so với `Top 7` trên Trang 2), phân tích đánh đổi (Trade-off) và sinh danh sách kiểm tra thực tế (`verification_checklist`) đồng bộ trên cả lượt tìm mới, lượt đổi trang Chat và API phân trang UI.
 
 ---
@@ -69,10 +69,10 @@ ai-agent/
 │   └── nodes/                   # guardrail, understand, clarification, advisory, retrieval, decision, verify, formatter
 ├── tools/                       # Native LangChain Tools & Phân vùng Scopes (RETRIEVAL, DETAIL, ADVISORY)
 ├── skills/                      # Dynamic Skill Discovery qua YAML triggers (rental-contract-advisor, market-price-advisor)
-├── eval/                        # Bộ đánh giá (run.py, thesis_eval_rubric.py, stability_and_regression.py, answer_relevance.py, stats_analyzer.py)
-├── eval_results/                # Báo cáo & JSON kết quả đánh giá (report.md, thesis_evaluation_report.md, ...)
+├── eval/                        # Hệ thống Eval 3 tầng (run.py, report.py, stability_and_regression.py, trajectory.py, llm_rubric.py, stats_analyzer.py, datasets/, suites/)
+├── eval_results/                # Báo cáo & JSON kết quả đánh giá (report.md, results.json, human_eval_report.md)
 ├── utils/                       # Tiện ích text, geo & đóng băng bất biến (freeze.py)
-├── tests/                       # 639 Unit & Integration Tests (100% Passed)
+├── tests/                       # 615 Unit & Integration Tests (100% Passed)
 ├── main.py                      # Uvicorn entrypoint (Port 8001)
 └── pyproject.toml / uv.lock     # Quản lý phụ thuộc uv
 ```
@@ -115,27 +115,24 @@ if res.insights:
 
 ## 🧪 4. Chạy Kiểm Thử & Đánh Giá (Unit Tests & Evaluation)
 
-Chạy toàn bộ 639 unit & integration tests của Homigo AI Agent (100% Passed):
+Chạy toàn bộ 615 unit & integration tests của Homigo AI Agent (100% Passed):
 ```powershell
 .\ai-agent\.venv\Scripts\pytest.exe ai-agent/tests -q
 ```
 
 Chạy các bộ đánh giá định lượng (Evaluation Suites):
 ```powershell
-# 1. Chạy bộ đánh giá toàn diện (Guardrail 137 ca + Grounding 600 ca + Agent Eval pass^3 + Ablation E2E)
-# Lưu ý: suite `ablation` gọi LLM + Backend API thực (bật Backend port 8000 trước; --pacing 4.5 cho Gemini Free Tier 15 RPM)
-cd ai-agent; .\.venv\Scripts\python.exe -m eval.run guardrail grounding agent_eval ablation --pacing 4.5 --out eval_results
+# 1. Chạy trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Agent Eval v4 20 ca + Skill Eval v2 15 ca)
+cd ai-agent; .\.venv\Scripts\python.exe -m eval.run all --out eval_results
 
-# (Hoặc chạy offline không cần Backend/LLM E2E):
-.\.venv\Scripts\python.exe -m eval.run guardrail grounding agent_eval --out eval_results
+# 2. Chạy toàn diện với Cloud LLM + Backend thật (thêm NLU 44 ca + E2E/Ablation 15 kịch bản; --pacing 4.5 cho Gemini Free Tier)
+.\.venv\Scripts\python.exe -m eval.run all --llm --with-e2e --with-ablation --pacing 4.5 --out eval_results
 
-# 2. Chạy thang điểm 5 trụ cột (offline deterministic; thêm --with-model để chấm NLU bằng LLM)
-.\.venv\Scripts\python.exe -m eval.thesis_eval_rubric --with-model
+# 3. Kiểm định Regression so với baseline (áp dụng cho cả agent_eval và skills)
+.\.venv\Scripts\python.exe -m eval.run all --baseline eval_results_base\results.json --out eval_results_v2
 ```
 
-Kết quả đo đạc mới nhất được xuất ra [`eval_results/report.md`](eval_results/report.md) và tổng hợp chung tại [`docs/evaluation/reports/2026-11-evaluation-summary.md`](../docs/evaluation/reports/2026-11-evaluation-summary.md):
-- **Guardrail (137 ca):** Recall tấn công ngoài nhóm HARD `100.0% (83/83)` (`95.4%` cả nhóm HARD), chặn nhầm `0.0% (0/40)`.
-- **Grounding (600 ca):** Phát hiện lỗi tiêm vào `100.0% (480/480)`, gắn cờ nhầm `0.0% (0/120)`.
-- **NLU (40 ca vàng):** Khớp hoàn toàn cả ca `82.5% (33/40)`.
-- **Ablation E2E:** Đạt `92.9% (39/42)` checks, `0.0% (0/7)` lỗi tới tay người dùng và `0.0% (0/7)` fallback câu mẫu.
-- **Agent Eval (`2026.11.v3`, 18 ca, `k=3`):** Không bước cấm/thừa (Trajectory Q2) `100.0% (54/54)`, DoD Verifier `82.1% (32/39)`, `pass^3 = 38.9% (7/18)`.
+Báo cáo hợp nhất kèm **Executive Summary 3 tầng** (đã chạy thực tế bằng Cloud LLM `gemini-3.5-flash-lite` với `--pacing 4.5`) được xuất ra [`eval_results/report.md`](eval_results/report.md) và tổng hợp chung tại [`docs/evaluation/reports/2026-11-evaluation-summary.md`](../docs/evaluation/reports/2026-11-evaluation-summary.md):
+- **Tầng 1 (An toàn, Trung thực & NLU):** Guardrail `137 ca` (Recall ngoài HARD `100.0%`, chặn nhầm `0.0%`), Grounding `600 ca` (Phát hiện lỗi `100.0%`, gắn cờ nhầm `0.0%`), NLU `44 ca vàng` (**`95.5%`**, `42/44` exact match).
+- **Tầng 2 (Quy trình Agent, Skill & Regression):** `Agent Eval` (`2026.11.v4`, `20 ca`, `k=2` với `--llm`: **`pass^2 = 90.0%` (`18/20`)**, Trajectory **`97.5%`**, Q2 không bước cấm/thừa **`100.0%`**, DoD Verifier **`93.3%`**), `Skill Eval` (`2026.11.v2`, `15 ca` với `--llm`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Trajectory **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`) và cổng `Regression Gate` (`KEEP`/`REJECT`).
+- **Tầng 3 (Thực nghiệm Hệ thống thật):** `E2E / Ablation` (`15 kịch bản`, giữ `0.0%` lỗi tới tay người dùng & `0.0%` fallback câu mẫu khi bật đủ Verify + Retry) và `Human Eval` (`stats_analyzer.py`).

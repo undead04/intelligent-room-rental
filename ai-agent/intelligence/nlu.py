@@ -368,6 +368,7 @@ def _build_context(
     recent_user_turns: Optional[list[str]] = None,
     page_info: str = "",
     pending_location: str = "",
+    pending_candidates: Optional[list[dict[str, Any]]] = None,
 ) -> str:
     if recent_dialog_turns:
         history_lines = []
@@ -386,6 +387,14 @@ def _build_context(
         extra_lines.append(f"Phân trang hiện tại: {page_info}")
     if pending_location:
         extra_lines.append(f"Địa điểm đang chờ người dùng làm rõ: {pending_location}")
+    if pending_candidates:
+        cand_lines = [
+            f"  {idx}. {str(c.get('name') or '').strip()}"
+            for idx, c in enumerate(pending_candidates[:5], 1)
+            if str(c.get("name") or "").strip()
+        ]
+        if cand_lines:
+            extra_lines.append("Các lựa chọn địa điểm đang chờ người dùng chọn:\n" + "\n".join(cand_lines))
     extra_block = ("\n" + "\n".join(extra_lines)) if extra_lines else ""
     return (
         f"Tiêu chí hiện tại:\n{pref.to_context_string()}\n"
@@ -474,6 +483,7 @@ def _postprocess(
     *,
     user_text: str = "",
     n_rooms: int = 0,
+    n_candidates: int = 0,
     valid_slugs: Optional[set[str]] = None,
 ) -> TurnAnalysis:
     """Kiểm định tính hợp lệ cấu trúc đầu ra LLM (tôn trọng hoàn toàn quyết định ngữ nghĩa của LLM):
@@ -595,7 +605,14 @@ def _postprocess(
         or a.patch.amenities_add
         or a.patch.preferred_amenities_add
     )
-    max_valid_rank = max(n_rooms, 5) if (has_search_patch and a.intent in ("new_search", "refine_search")) else n_rooms
+    if has_search_patch and a.intent in ("new_search", "refine_search"):
+        max_valid_rank = max(n_rooms, 5)
+    elif n_rooms > 0:
+        max_valid_rank = n_rooms
+    elif n_candidates > 0 and a.intent == "room_followup":
+        max_valid_rank = n_candidates
+    else:
+        max_valid_rank = 0
     valid_rank: Optional[int] = (
         a.referenced_room_rank
         if (max_valid_rank > 0 and a.referenced_room_rank is not None and 1 <= a.referenced_room_rank <= max_valid_rank)
@@ -670,6 +687,7 @@ def analyze_turn(
     recent_user_turns: Optional[list[str]] = None,
     page_info: str = "",
     pending_location: str = "",
+    pending_candidates: Optional[list[dict[str, Any]]] = None,
 ) -> Optional[TurnAnalysis]:
     """Gọi LLM 1 lần để phân tích lượt hội thoại (mặc định temp 0.0, retry nâng lên 0.3). Trả None khi không có model hoặc lỗi kết nối."""
     text = sanitize_user_text(user_text)
@@ -680,7 +698,7 @@ def analyze_turn(
 
     messages = [
         ("system", build_nlu_system_prompt(skills_catalog_for_prompt(skills))),
-        ("human", f"{_build_context(pref, rooms_brief, multipliers, recent_dialog_turns=recent_dialog_turns, recent_user_turns=recent_user_turns, page_info=page_info, pending_location=pending_location)}\n\n<user_message>\n{text}\n</user_message>"),
+        ("human", f"{_build_context(pref, rooms_brief, multipliers, recent_dialog_turns=recent_dialog_turns, recent_user_turns=recent_user_turns, page_info=page_info, pending_location=pending_location, pending_candidates=pending_candidates)}\n\n<user_message>\n{text}\n</user_message>"),
     ]
     kwargs: dict[str, Any] = {}
     method = os.environ.get("NLU_STRUCTURED_METHOD")
@@ -741,7 +759,13 @@ def analyze_turn(
             return None
     if analysis is None:
         return None
-    return _postprocess(analysis, user_text=text, n_rooms=n_rooms, valid_slugs=set(skills))
+    return _postprocess(
+        analysis,
+        user_text=text,
+        n_rooms=n_rooms,
+        n_candidates=len(pending_candidates or []),
+        valid_slugs=set(skills),
+    )
 
 
 __all__ = [

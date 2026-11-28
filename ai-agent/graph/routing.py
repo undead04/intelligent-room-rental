@@ -81,13 +81,7 @@ def route_after_verify(state: dict[str, Any]) -> str:
     return _route_pending_task(state)
 
 
-def route_after_advisory(state: dict[str, Any]) -> str:
-    """Rẽ nhánh sau advisory_node: tiếp tục pending_tasks (search/followup) nếu còn, ngược lại về formatter_node."""
-    return _route_pending_task(state)
-
-
 __all__ = [
-    "route_after_advisory",
     "route_after_guardrail",
     "route_after_retrieval",
     "route_after_understand",

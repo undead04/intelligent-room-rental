@@ -63,16 +63,15 @@ flowchart TD
 ## 2. Các Cơ Chế Tối Ưu Hóa Trải Nghiệm (UX & Resilience)
 
 1. **Proactive Search, Disambiguation Gate & Multi-Turn Ambiguous:**
-   - Tự động bỏ qua hỏi lại khi truy vấn đã chứa trường ĐH/địa danh hoặc quận cụ thể (ví dụ: *"Bách Khoa CS1 Q10"*, *"Bến xe Miền Đông mới"*, *"KCN Amata Biên Hòa"*). Khi LLM NLU lỡ gắn `location_is_vague=true` cho tên POI cụ thể, `understand.py` tự động đối chiếu từ điển POI cục bộ (`find_poi_in_text`) để giải cứu sang tìm kiếm.
+   - Tự động bỏ qua hỏi lại khi truy vấn đã chứa trường ĐH/địa danh hoặc quận cụ thể (ví dụ: *"Bách Khoa CS1 Q10"*, *"Bến xe Miền Đông mới"*, *"KCN Amata Biên Hòa"*). Khi LLM NLU lỡ gắn `location_is_vague=true` cho tên riêng có `location_kind="place"`, `understand.py` tự động chuyển sang luồng tìm kiếm thay vì hỏi lại.
    - Khi người dùng yêu cầu tăng/giảm/nới ngân sách nhưng chưa nêu số cụ thể (`needs_budget_clarification=true`), `understand` đặt `needs_clarification=true` để rẽ qua `clarification_node` hỏi lại mức trần mong muốn kèm gợi ý mức giá tiếp theo thay vì tự suy đoán số tiền.
    - Khi địa danh trả `ambiguous` (nhiều cơ sở/cụm > 500m), `retrieval_node` lưu cả `pending_ambiguous_location` và `pending_ambiguous_candidates` vào `SessionData`; ở lượt kế tiếp, nếu người dùng chọn theo STT/tên chip thì `understand.py` gán thẳng tọa độ ứng viên, còn nếu trả lời ngắn quận/tỉnh/cơ sở thì tự ghép với `pending_ambiguous_location`.
    - `_infer_session_region_hint` kiểm soát chặt khi `intent == "new_search"` có địa điểm mới để không ép nhầm `region_hint` của lượt cũ sang tỉnh/thành mới.
 2. **Adaptive Radius Retrieval (Bán kính thích ứng 2 pha):**
    - Với điểm đơn lẻ: khởi đầu $R = 3.0\text{ km}$, nếu số phòng hợp lệ < 3 và người dùng không cố định bán kính, tự động nới lỏng sang $5.0\text{ km} \rightarrow 7.0\text{ km}$.
    - Với khu vực/khuôn viên rộng (`_is_broad_area_location`: Làng Đại học, ĐHQG, KĐT, KCN/KCX/KCNC...): khởi đầu $R = 4.0\text{ km}$ và tự động nới lỏng sang $5.0\text{ km} \rightarrow 6.5\text{ km}$.
-3. **Từ Điển POI Tùy Chọn & Direct TrackAsia Geocoding (`university_campuses.json`, `location_service.py`, `housing_tools.py`):**
-   - Duy trì toạ độ viết tắt Trường ĐH/KCN/Bến xe/Metro cốt lõi cho **6 vùng hỗ trợ** (có thể bật/tắt qua `HOMIGO_USE_LOCAL_POI=false`, ưu tiên nhường các KĐT/vùng rộng cho TrackAsia giải quyết tự động thay vì hardcode tay).
-   - Khi miss từ điển POI (hoặc khi tắt POI cục bộ), `geocode_point()` gọi thẳng Backend `/geocode(query, hint)` (`0 LLM`), tuyệt đối **không tự bỏ `hint`**.
+3. **Direct Backend Geocoding (`location_service.py`, `housing_tools.py`):**
+   - Mọi địa danh cụ thể (`place`) không qua hardcode từ điển cục bộ mà gọi thẳng Backend `GET /api/v1/geocode/` (Geoapify + Persistent SQLite Cache, `0 LLM`), giữ nguyên `hint` vùng hỗ trợ (`TP.HCM`, `Hà Nội`, `Đà Nẵng`, `Bình Dương`, `Đồng Nai`, `Cần Thơ`).
 4. **Cloud-Native LLM & HTTP Transient Retry:**
    - Vận hành thuần trên 1 Cloud model duy nhất qua `core/llm.py` (`core/config.py` làm SSOT).
    - `tools/http.py` tự động retry tối đa `HTTP_MAX_RETRIES = 1` lần khi gặp lỗi kết nối/timeout hoặc HTTP `502/503/504` (không retry `4xx`/404).
@@ -114,12 +113,18 @@ flowchart TD
 
 ## 4. Hệ Thống Đánh Giá Agent Toàn Diện (`ai-agent/eval/`)
 
-1. **Bộ Eval Set Bất Biến (`eval/datasets/agent_eval_set.py`):**
-   - Định nghĩa chuẩn các nhóm ca (`normal`, `boundary`, `missing_info`, `conflict`, `tool_error`, `out_of_scope`) với trạng thái hệ thống ban đầu (`InitialSystemState`), giả lập lỗi (`FaultInjection`) và kỳ vọng trạng thái/hành vi, được khóa bằng `compute_eval_set_digest()` khi so sánh giữa 2 phiên bản.
+1. **Bộ Eval Set Bất Biến (`eval/datasets/agent_eval_set.py` — `2026.11.v4`, 20 ca):**
+   - Định nghĩa chuẩn đủ 6 nhóm ca (`normal`, `boundary`, `missing_info`, `conflict`, `tool_error`, `out_of_scope`) với `InitialSystemState` (gồm `ambiguous_districts`), `FaultInjection`, kỳ vọng trạng thái/hành vi và `verdict_criteria` (gồm phân trang từ cache `norm_pagination_next_page` và địa danh trùng tên `miss_ambiguous_location`), khóa bằng `compute_eval_set_digest()`.
 2. **Chấm Điểm Trajectory Không Ép Chuỗi (`eval/trajectory.py`):**
    - Chỉ chấm khi trace đủ 3 thông tin cho mọi tool call (`seq`, `tool`, `args`). Đánh giá độc lập hai tiêu chí: đã đủ bước bắt buộc (`sufficient_required_steps`) và không có bước cấm/thừa (`no_forbidden_or_redundant_steps`).
 3. **Chạy Lặp $pass^k$, Trace Diff & Regression Gate (`eval/stability_and_regression.py`):**
-   - Công bố sẵn $k$ và ngưỡng đạt trước khi chạy, báo tỉ lệ đạt đủ cả $k$ lần (`pass_all_k_rate`) cùng danh sách `unstable_cases` và bước phân kỳ đầu tiên giữa 2 trace (`diff_traces_first_divergence`).
+   - Công bố sẵn $k$ và ngưỡng đạt trước khi chạy, cô lập `TraceStore` theo từng lượt khi multi-turn trước khi gộp spans, báo tỉ lệ đạt đủ cả $k$ lần (`pass_all_k_rate`) cùng `unstable_cases` và bước phân kỳ đầu tiên (`diff_traces_first_divergence`).
    - So sánh Baseline vs Current kèm danh sách case **Đạt $\rightarrow$ Rớt** và **Rớt $\rightarrow$ Đạt**; buộc **REJECT** nếu xuất hiện bất kỳ case nào chuyển từ Đạt sang Rớt, đồng thời quy chiếu về `versions` (`prompt`, `skill`, `model`) gắn trong trace.
+4. **Skill Evaluation & Regression (`eval/datasets/skills.py` & `eval/suites/skills.py` — `2026.11.v2`, 15 ca):**
+   - Đánh giá đủ 3 mặt: cấu trúc `SKILL.md` (`validate_skills_structure`: YAML frontmatter, `name == dirname`, đường dẫn cục bộ tồn tại), kích hoạt (`routing`), hành vi (`grade_trajectory`, độ phủ khái niệm, chống bịa số liệu) và cổng `compare_skill_regression`.
+5. **LLM Rubric Evaluator (`eval/llm_rubric.py`):**
+   - Đánh giá tiêu chí ngữ nghĩa (`CLARIFICATION_RUBRIC`, `ADVISORY_RUBRIC`) với 4 mức gồm `insufficient_evidence`, ép xuất `reasoning` trước phán quyết `level`, gắn `advisory_only` + `same_model_bias_warning`, và cung cấp `calibrate_judge_with_human()`.
+6. **Chạy Hợp Nhất 3 Tầng (`eval/run.py all` & `eval/report.py`):**
+   - Gom `guardrail` (137 ca), `grounding` (600 ca), `nlu` (44 ca), `agent_eval` (20 ca), `skills` (15 ca) và `e2e`/`ablation` (15 kịch bản) vào **1 báo cáo duy nhất** có **Executive Summary** ở đầu.
 
 

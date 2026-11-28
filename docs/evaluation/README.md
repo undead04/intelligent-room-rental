@@ -20,9 +20,10 @@ docs/evaluation/
 ## 3. 🏆 Các Báo Cáo Đo Lường Tiêu Biểu
 
 - 📊 [**Báo Cáo Tổng Hợp Đánh Giá Hệ Thống Homigo (AI Agent + Ablation + ML v2)**](./reports/2026-11-evaluation-summary.md):
-  - **Ablation Study End-to-End (`eval.run ablation`):** `E_full` đạt **`100.0% (39/39)`** checks, **`0.0% (0/12)`** lỗi tới người dùng (so với `8.3%` ở `B_+NLU`) và **`0.0% (0/12)`** fallback câu mẫu (so với `16.7%` ở `D_+verify_no_retry`).
-  - **Độ ổn định & An toàn (`eval.run`):** Guardrail **`100.0% (83/83)`** ngoài HARD (`0.0%` false positive), Grounding **`100.0% (480/480)`**, `pass^3 = 100.0% (15/15)`.
-  - **Thang Điểm 5 Trụ Cột (`eval.thesis_eval_rubric --with-model`):** **`100.00 / 100.0`** (độ phủ 100%, NLU LLM `12/12`).
+  - **Hệ Thống Eval 3 Tầng Hợp Nhất (`python -m eval.run all --llm --k 2 --pacing 4.5`):** Đã chạy thực tế với `gemini-3.5-flash-lite` và xuất **1 báo cáo duy nhất** kèm **Executive Summary**:
+    - *Tầng 1:* Guardrail **`137 ca`** (`100.0%` ngoài HARD, `0.0%` chặn nhầm), Grounding **`600 ca`** (`100.0%` phát hiện lỗi tiêm), NLU **`44 ca vàng`** (**`95.5%` (`42/44`)** exact match).
+    - *Tầng 2:* `Agent Eval` **`2026.11.v4`** (`20 ca`, `k=2`: **`pass^2 = 90.0%` (`18/20`)**, Trajectory **`97.5%`**, DoD **`93.3%`**), `Skill Eval` **`2026.11.v2`** (`15 ca`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`), và cổng `Regression Gate`.
+    - *Tầng 3:* **Ablation Study End-to-End (`15 kịch bản`):** `E_full` giữ **`0.0%`** lỗi lọt tới người dùng và **`0.0%`** fallback câu mẫu (so với `8.3%` ở `B_+NLU` và `16.7%` ở `D_+verify_no_retry`).
   - **Mô hình Định giá ML v2:** Ensemble Blend **`MAE = 598,769 đ`**, **`R²(Log) = 0.7235`**, Conformal Coverage **`83.15%`**.
 - 🧑‍🎓 [**Human Evaluation Report Template (Mô phỏng N = 30 sinh viên)**](./reports/demo-human-eval-simulation.md):
   - Khung kiểm định thống kê chuẩn (Paired $t$-test & Wilcoxon Signed-Rank Test) với điểm mô phỏng 4.42/5.0. Sẵn sàng thay thế bằng dữ liệu khảo sát thực tế khi nghiệm thu.

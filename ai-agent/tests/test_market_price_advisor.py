@@ -531,3 +531,30 @@ def test_verify_blocks_advisory_when_market_price_advisor_skips_stats_tool():
     assert verifier_spans[0]["passed"] is False
     assert verifier_spans[0]["next_decision"] == "stop_and_report"
     assert any(f["condition_id"] == "cond_market_stats_trace" for f in verifier_spans[0]["failures"])
+
+
+def test_advisory_retry_reuses_market_stats_without_recalling_tool_and_passes_retry_issues():
+    """Khi verify_node yêu cầu retry, advisory_node phải tái dùng <market_stats> cũ, không gọi lại tool và truyền <previous_attempt_issues>."""
+    analysis = TurnAnalysis(
+        intent="skill_advice",
+        skill_slug="market-price-advisor",
+        patch=PreferencePatch(location_text="Gò Vấp", location_kind="admin"),
+    )
+    bad_reply = "Giá phòng trọ trung bình tại Gò Vấp là 9.9 triệu/tháng, dao động tới 15 triệu/tháng."
+    good_reply = "Giá phòng trọ trung bình tại Gò Vấp hiện khoảng 3.6 triệu/tháng dựa trên 85 tin đăng thực tế."
+    llm = FakeLLM().on("TurnAnalysis", analysis).on("text", bad_reply, good_reply)
+    h = _MarketHarness(llm)
+
+    resp = h.turn("giá phòng trọ trung bình ở Gò Vấp")
+
+    assert h.stats_calls == [(79, 764, None)]
+    text_calls = [m for n, m in llm.calls if n == "text"]
+    assert len(text_calls) == 2
+    retry_human = text_calls[1][-1][1]
+    assert "<market_stats>" in retry_human and "3.6 triệu" in retry_human
+    assert "<previous_attempt_issues>" in retry_human
+    assert "3.6 triệu" in resp.text_reply
+    verifier_spans = [e for e in resp.trace_events if e.get("type") == "verifier_decision"]
+    assert len(verifier_spans) == 2
+    assert verifier_spans[0]["next_decision"] == "retry"
+    assert verifier_spans[1]["next_decision"] == "pass"

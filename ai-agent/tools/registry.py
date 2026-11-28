@@ -4,7 +4,7 @@ Ngăn chặn Context Bloat và Tool Hallucination bằng cách giới hạn ph�
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import List
 from langchain_core.tools import BaseTool
 
 from tools.housing_tools import (
@@ -34,15 +34,3 @@ ADVISORY_TOOLS: List[BaseTool] = [
 
 # Tập hợp toàn bộ công cụ của Homigo Housing Agent
 ALL_TOOLS: List[BaseTool] = RETRIEVAL_TOOLS + DETAIL_TOOLS + ADVISORY_TOOLS
-
-TOOL_SCOPES: Dict[str, List[BaseTool]] = {
-    "retrieval": RETRIEVAL_TOOLS,
-    "detail": DETAIL_TOOLS,
-    "advisory": ADVISORY_TOOLS,
-    "all": ALL_TOOLS,
-}
-
-
-def get_tools_for_scope(scope: str) -> List[BaseTool]:
-    """Lấy danh sách công cụ được cấp quyền cho một phân vùng (Scope) cụ thể."""
-    return TOOL_SCOPES.get(scope.lower(), [])

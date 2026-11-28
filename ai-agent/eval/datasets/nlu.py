@@ -57,6 +57,11 @@ CASES: list[dict] = [
     case("nới giá lên nữa đi", {"location_text": "UIT", "max_price": 3_000_000, "n_rooms": 3}, intent="refine_search", needs_budget_clarification=True, max_price=None),
     case("thêm máy lạnh nữa nha", {"location_text": "UIT", "max_price": 3_500_000, "n_rooms": 3}, intent="refine_search", amenities_add={"aircon"}, clear=set()),
     case("qua trang 3 xem thêm phòng", {"location_text": "UIT", "page_info": "Trang 1/5 (tổng 22 phòng)", "n_rooms": 5}, page_action="goto", target_page=3),
+    case("xem trang tiếp theo đi", {"location_text": "UIT", "page_info": "Trang 1/5 (tổng 22 phòng)", "n_rooms": 5}, page_action="next"),
     case("quay lại tiêu chí như lúc đầu đi", {"location_text": "Quận 7", "n_rooms": 3}, revert_mode="initial"),
     case("phòng 1 điện nước sao, xong tìm phòng ở Dĩ An dưới 3tr5", RC, is_multi_intent=True, task_order=["followup", "search"], rank=1, location="di an", max_price=3_500_000),
+    # --- market-price-advisor & bẫy tìm phòng theo giá
+    case("mặt bằng giá phòng trọ ở Thủ Đức khoảng bao nhiêu", intent="skill_advice", skill="market-price-advisor", location="thu duc"),
+    case("giá thuê trọ trung bình ở Gò Vấp hiện nay", intent="skill_advice", skill="market-price-advisor", location="go vap"),
+    case("tìm phòng trọ ở Thủ Đức giá tầm 3 triệu", intent="new_search", location="thu duc", max_price=3_000_000),
 ]

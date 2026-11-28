@@ -60,6 +60,14 @@ def make_understand_node(deps: Deps):
                 session.pending_ambiguous_candidates = []
             if hasattr(session, "record_preference_snapshot"):
                 session.record_preference_snapshot(plan.preferences)
+        elif (
+            plan.intent in ("new_search", "skill_advice", "page_navigation", "off_topic", "prompt_injection")
+            or bool(getattr(plan.analysis, "is_location_pivot", False))
+        ):
+            if hasattr(session, "pending_ambiguous_location"):
+                session.pending_ambiguous_location = None
+            if hasattr(session, "pending_ambiguous_candidates"):
+                session.pending_ambiguous_candidates = []
         if plan.focus_rank is not None:
             session.focused_room_rank = plan.focus_rank
         elif plan.page_switched and plan.page_rooms:
