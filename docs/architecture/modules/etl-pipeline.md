@@ -20,10 +20,10 @@ flowchart LR
 1. **Extract:** Spider thu thập JSON/HTML thô, lưu trữ nguyên trạng vào SQLite `raw_listings`.
 2. **Clean & Enrich:** Loại bỏ HTML tag, chuẩn hóa Unicode NFC, xử lý dấu câu, hợp nhất tiêu đề + mô tả.
 3. **LLM Extraction & Anti-Hallucination:**
-   - Dùng Gemini 2.5 trích xuất thuộc tính cấu trúc (`ListingExtraction`).
+   - Dùng Gemini LLM (mặc định `gemini-3.5-flash-lite`, tùy chỉnh qua `GEMINI_MODEL`) trích xuất thuộc tính cấu trúc (`ListingExtraction`).
    - Bắt buộc chạy hàm `verify_evidence`: Bằng chứng của tiện ích/an toàn không có trong văn bản gốc $\rightarrow$ Hạ về `unknown`.
 4. **Transform & ML Pricing:**
-   - Áp dụng mô hình CatBoost/LightGBM/XGBoost (Mondrian Conformal Prediction) để tính toán điểm hợp lý của giá (`price_score`) và khoảng tin cậy.
+   - Áp dụng mô hình LightGBM + XGBoost Blend (Mondrian Conformal Prediction) để tính toán điểm hợp lý của giá (`price_score`) và khoảng tin cậy.
 5. **Semantic Embedding:**
    - Tạo chuỗi văn bản giàu ngữ cảnh (`enriched_embedding_text`) và sinh vector 768 chiều bằng `intfloat/multilingual-e5-base`.
 6. **Load:** Nạp UPSERT vào PostgreSQL production (`listings` và `listing_embeddings`).

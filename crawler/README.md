@@ -326,35 +326,19 @@ $$\text{Evidence} \notin \text{RawText} \implies \text{Value} = \text{Unknown}$$
 
 *(Nếu bằng chứng không khớp chính xác từng ký tự trong văn bản gốc $\implies$ tự động hạ cờ về `unknown`)*. Cơ chế này loại bỏ hoàn toàn hiện tượng mô hình "suy đoán mò" hoặc bịa tiện ích không có thực.
 
-### 7.2. Thang Điểm Tiện Nghi Tích Lũy (`amenity_overall_score`)
-Để giải quyết bài toán **Score Flattening** (các phòng thiếu thông tin bị gán mặc định 0.4 điểm dẫn đến điểm số bị nén ở khoảng giữa), hệ thống sử dụng thang điểm tích lũy 100 điểm:
+### 7.2. Thang Điểm Tiện Nghi Tổng Thể v2 (`amenity_overall_score`)
+Để giải quyết bài toán **Score Flattening** và phản ánh đúng kỳ vọng từng phân khúc phòng, hệ thống dùng bộ trọng số 100 điểm riêng cho 5 loại phòng (`ROOM`, `STUDIO`, `APARTMENT`, `SLEEPBOX`, `WHOLE_HOUSE`) tại `crawler/schema/listing.py`:
+- **Phân bổ trọng số theo loại phòng (`AMENITY_WEIGHTS_BY_ROOM_TYPE`, tổng = 100đ):** Ví dụ với `ROOM`: `private_wc` (18), `aircon` (18), `kitchen` (12), `furniture` (12), `window_balcony` (10), `washing_machine` (8), `fridge` (8), `mezzanine` (8), `parking` (6); còn `STUDIO`/`APARTMENT` thay `mezzanine` bằng `elevator` (4) và tăng trọng số `furniture`/`fridge`/`washing_machine`.
+- **Suy luận cấu trúc hiển nhiên (chỉ khi `unknown`, không ghi đè `"no"`):** `STUDIO`/`APARTMENT`/`WHOLE_HOUSE` (hoặc `bathrooms >= 1` ngoài `SLEEPBOX`) tự động suy `private_wc = yes`; `APARTMENT`/`WHOLE_HOUSE` suy `kitchen = yes`; `APARTMENT` suy `elevator`/`parking = yes`; `raw_furnishing_code in (1, 2)` suy `furniture = yes`.
+- **Sàn nội thất 80% & điểm thưởng (`<= 10đ`):** Khi `raw_furnishing_code in (1, 2)` hoặc mô tả nêu *"full nội thất"* (trừ `SLEEPBOX`), cụm 4 thiết bị (`furniture`, `aircon`, `fridge`, `washing_machine` không bị đánh dấu `"no"`) được bù tối thiểu đạt `80%` điểm cụm; cộng thưởng tối đa `10đ` cho `free_hours` (+3), `no_shared_landlord` (+3), `pet_allowed` (+2), `elevator` ở `ROOM`/`WHOLE_HOUSE` (+5/+4), `mezzanine` ở `STUDIO`/`WHOLE_HOUSE` (+4), tiện ích cao cấp `P_PREMIUM_EXTRA` (+5).
 
-| Tiện ích | Trọng số điểm | Điều kiện ghi nhận |
-|---|---|---|
-| **WC riêng (khép kín)** | 20 điểm | Xác nhận `yes` |
-| **Máy lạnh** | 20 điểm | Xác nhận `yes` |
-| **Gác lửng** | 15 điểm | Xác nhận `yes` |
-| **Bếp / Khu nấu ăn** | 15 điểm | Xác nhận `yes` |
-| **Tủ lạnh** | 10 điểm | Xác nhận `yes` |
-| **Máy giặt** | 10 điểm | Xác nhận `yes` |
-| **Cửa sổ / Ban công** | 10 điểm | Xác nhận `yes` |
-| **Nội thất cơ bản** | 5 điểm | Xác nhận `yes` |
-| **Chỗ để xe** | 5 điểm | Xác nhận `yes` |
-| **Thang máy** | 5 điểm | Xác nhận `yes` |
+$$\text{AmenityScore} = \text{clip}\left(\frac{\text{earned} + \min(10,\ \text{bonus})}{100},\ 0.0,\ 1.0\right)$$
 
-$$\text{AmenityScore} = \min\left(1.0, \frac{\sum \text{points}}{100}\right)$$
-
-### 7.3. Thang Điểm An Ninh (`safety_score`)
-Điểm an ninh tổng hợp được tính theo trọng số ưu tiên:
-
-$$\text{SafetyScore} = 0.30 \cdot S_{\text{camera}} + 0.30 \cdot S_{\text{guard}} + 0.25 \cdot S_{\text{fingerprint}} + 0.15 \cdot S_{\text{safe}}$$
-
-Trong đó:
-- $S_{\text{camera}}$: Camera quan sát an ninh ($30\%$)
-- $S_{\text{guard}}$: Có bảo vệ trông coi ($30\%$)
-- $S_{\text{fingerprint}}$: Khóa vân tay / thẻ từ an toàn ($25\%$)
-- $S_{\text{safe}}$: Nằm trong khu vực an ninh tốt ($15\%$)
-- Với mỗi tiêu chí: $S_{\text{yes}} = 1.0$, $S_{\text{unknown}} = 0.0$, $S_{\text{no}} = 0.0$ (chỉ tính điểm khi có bằng chứng xác nhận `yes`, tránh làm phẳng điểm số Score Flattening).
+### 7.3. Thang Điểm An Ninh v2 (`safety_score` — Concave Bell-Curve)
+Điểm an ninh v2 kết hợp điểm nền nhẹ theo loại phòng (`SAFETY_BASELINE_BY_ROOM_TYPE`: `SLEEPBOX=0.26`, `ROOM=0.30`, `STUDIO=0.34`, `WHOLE_HOUSE=0.36`, `APARTMENT=0.40`) với đường cong lợi ích cận biên giảm dần từ bằng chứng an ninh xác thực (thu hồi deterministic khi `"unknown"`, tuyệt đối không ghi đè `"no"`):
+- **Trọng số bằng chứng (`ev_raw`):** `fingerprint_lock` (`0.28`), `camera` (`0.25`), `guard` (`0.22`), `safe_area` (`0.18`), cộng thưởng PCCC `P_PCCC` (`+0.14`) và cổng/khóa riêng `P_GATE_LOCK` (`+0.12` khi chưa có `fingerprint_lock`).
+- **Công thức tổng hợp:**
+  $$\text{ev\_gain} = 0.62 \cdot \min\left(1.0,\ \frac{\text{ev\_raw}}{0.85}\right)^{0.68}, \quad \text{SafetyScore} = \text{clip}(\text{base} + \text{ev\_gain},\ 0.0,\ 1.0)$$
 
 ### 7.4. Thang Điểm Thẩm Định Giá Thị Trường (`price_score` từ Machine Learning)
 Thay vì sử dụng phép chia đơn giá thô (`price / m²`) vốn không phản ánh đúng giá trị tiện nghi và vị trí vi mô, hệ thống tích hợp mô hình Machine Learning Conformal Prediction (`PriceEvaluator`):

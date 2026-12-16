@@ -1,36 +1,38 @@
 # 0002: Mô Hình Tái Xếp Hạng Đa Tiêu Chí (MCDM Reranker 5 Pillars)
 
-- **Trạng thái:** Accepted
+- **Trạng thái:** Accepted (Updated)
 - **Ngày quyết định:** 2026-10-20
-- **Phạm vi:** `backend/app/services/reranker.py`, `ai-agent/intelligence/reranker.py`
+- **Cập nhật lần cuối:** 2026-11-28
+- **Phạm vi:** `backend/app/services/reranker.py`, `ai-agent/intelligence/intent_weights.py`
 
 ---
 
 ## 1. Bối Cảnh (Context)
 Các hệ thống tìm kiếm phòng thông thường chỉ sắp xếp theo giá tăng dần hoặc khoảng cách gần nhất. Tuy nhiên, quyết định thuê phòng của sinh viên và người đi làm phụ thuộc đồng thời vào nhiều yếu tố:
-- Giá phòng và chi phí phụ (điện, nước, internet).
-- Khoảng cách di chuyển đến trường học/nơi làm việc.
-- Mức độ tiện nghi (điều hòa, máy giặt, gác lửng, tủ lạnh).
-- An ninh & An toàn PCCC (thang thoát hiểm, camera, khóa vân tay).
-- Môi trường & Chất lượng tin đăng (hình ảnh, độ tin cậy của chủ nhà).
+- Vị trí & khoảng cách di chuyển đến trường học/nơi làm việc.
+- Giá thuê hợp lý so với mặt bằng thị trường và phân khúc ngân sách kỳ vọng.
+- Mức độ an ninh & an toàn PCCC (khi người dùng có nhu cầu quan tâm).
+- Mức độ tiện nghi thực tế theo loại hình phòng (điều hòa, máy giặt, gác lửng, tủ lạnh...).
+- Độ khớp ngữ nghĩa tổng quát cùng độ mới/đầy đủ của tin đăng.
 
 ---
 
 ## 2. Quyết Định (Decision)
-Triển khai thuật toán **MCDM (Multi-Criteria Decision Making)** dựa trên chuẩn hóa Min-Max và hàm trọng số động thích ứng theo Persona người dùng:
+Triển khai thuật toán **MCDM (Multi-Criteria Decision Making)** đồng bộ 5 trụ cột giữa `backend` (`reranker.DEFAULT_WEIGHTS`) và `ai-agent` (`intent_weights.DEFAULT_BASE_WEIGHTS`), nhân nhẹ hệ số chất lượng tin đăng (`quality_factor` $\in [0.846 .. 1.00]$):
 
-$$\text{Rerank Score} = w_{\text{price}} \cdot S_{\text{price}} + w_{\text{loc}} \cdot S_{\text{loc}} + w_{\text{amenity}} \cdot S_{\text{amenity}} + w_{\text{safety}} \cdot S_{\text{safety}} + w_{\text{quality}} \cdot S_{\text{quality}}$$
+$$\text{Rerank Score} = \text{quality\_factor} \cdot \left(w_{\text{loc}} S_{\text{loc}} + w_{\text{price}} S_{\text{price}} + w_{\text{safety}} S_{\text{safety}} + w_{\text{amenity}} S_{\text{amenity}} + w_{\text{semantic}} S_{\text{semantic}}\right)$$
 
-- Các trọng số $w$ tự động điều chỉnh theo 5 nhóm Persona:
-  1. `G1_BUDGET_STUDENT`: Ưu tiên giá ($w_{\text{price}} = 0.35$).
-  2. `G2_SAFETY_AMENITY`: Ưu tiên an ninh PCCC & tiện nghi ($w_{\text{safety}} = 0.30$, $w_{\text{amenity}} = 0.30$).
-  3. `G3_GROUP_FRIENDS`: Ưu tiên diện tích & số phòng.
-  4. `G4_WORKER_COMMUTER`: Ưu tiên vị trí & tuyến đường di chuyển ($w_{\text{loc}} = 0.35$).
-  5. `G5_BALANCED`: Phân bổ cân bằng.
+- **Bộ trọng số cơ sở mặc định:** `location = 0.25`, `price = 0.25`, `safety = 0.20`, `amenity = 0.20`, `semantic = 0.10`.
+- **Trọng số động do NLU LLM điều khiển (`Priorities` + `LEVEL_TO_MULT`):** Thay thế việc phân nhóm Persona tĩnh bằng suy luận ngữ cảnh từ Cloud LLM (`lower: 0.5×`, `normal: 1.0×`, `high: 2.0×`, `very_high: 3.0×`).
+- **Quy tắc bật/tắt động & Chuẩn hóa $L_1$ ($\sum w_i = 1.0$):**
+  1. `price` và `semantic`: luôn bật.
+  2. `amenity`: luôn bật với mức nền nhẹ (`0.5×` ở Agent / `0.10` ở Backend theo `amenity_overall`) khi người dùng nói chung chung, và nâng lên mức đầy đủ khi có `preferred_amenities` hoặc nhấn mạnh tiện nghi.
+  3. `location`: chỉ bật khi có tọa độ điểm mốc (`lat`, `lng`), dùng suy giảm mũ bán rã (`near_km = 0.8`, `half_life_km = 3.0`).
+  4. `safety`: chỉ bật khi người dùng nhắc tới an ninh/an toàn (`multipliers['safety'] > 1.0`, có tiện ích an ninh hoặc custom weight `safety > 0`).
 
 ---
 
 ## 3. Hệ Quả & Đánh Đổi (Consequences)
-- **Tích cực:** Tăng vượt bậc chỉ số nDCG@5 và mức độ hài lòng thực tế của người dùng theo từng nhóm đối tượng.
-- **Đánh đổi:** Cần chuẩn hóa dữ liệu đầu vào nghiêm ngặt để các điểm số thành phần luôn nằm trong khoảng $[0, 1]$.
+- **Tích cực:** Phản ánh linh hoạt ý định thực tế trong từng lượt hội thoại, không đánh đồng phân khúc giá rẻ với giá hời, và giải thích minh bạch qua `explain_match` (`top_factors`, `weak_factors`).
+- **Đánh đổi:** Cần chuẩn hóa dữ liệu thành phần về $[0, 1]$, đồng bộ tuyệt đối bộ `DEFAULT_WEIGHTS` giữa `backend` và `ai-agent`, và giữ nguyên quy tắc không suy diễn `prefer_cheapest` từ trọng số sau chuẩn hóa $L_1$.
 

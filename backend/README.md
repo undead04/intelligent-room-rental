@@ -16,7 +16,7 @@ backend/
 │   │   │   ├── listings_controller.py # /api/v1/listings (Filter, Vector Search, Price Stats)
 │   │   │   ├── location_controller.py # /api/v1/locations (Cities, Districts, Wards)
 │   │   │   ├── room_type_controller.py# /api/v1/room-types
-│   │   │   ├── geocoding_controller.py# /api/v1/geocode (OSM Nominatim / Photon Geocoding)
+│   │   │   ├── geocoding_controller.py# /api/v1/geocode (Geoapify Geocoding API + SQLite Cache)
 │   │   │   └── health_controller.py   # /api/v1/health
 │   │   └── router.py                  # Router tổng hợp API v1
 │   ├── core/
@@ -46,18 +46,18 @@ backend/
 
 ## 🧠 2. Cơ Chế Tìm Kiếm Lai (Hybrid Search) & MCDM Reranking
 
-### 2.1. Giai đoạn 1 — Candidate Generation (`listing_repository.py`)
-1. **Lọc ràng buộc cứng (Hard Constraints)**: Lọc theo `city_id`, `district_id`, `ward_id`, `min_price`, `max_price`, `min_area`, `max_area`.
-2. **Chấm điểm Hybrid Search**: Kết hợp độ tương đồng Cosine trên vector 768 chiều (`intfloat/multilingual-e5-base`) và điểm khớp từ khóa PostgreSQL Full-Text Search để lấy Top 50 ứng viên tiềm năng nhất:
-   $$\text{CandidateScore} = 0.70 \times \text{DenseScore} + 0.30 \times \text{SparseScore}$$
+### 2.1. Giai đoạn 1 — Candidate Generation (`listing_repository.py` & `listing_service.py`)
+1. **Lọc ràng buộc cứng (Hard Constraints)**: Lọc theo `city_id`, `district_id`, `ward_id`, `room_type` (`IN`), `excluded_room_types` (`NOT IN`), `min_price`, `max_price`, `min_area`, `max_area`, `min_bedrooms`, `min_bathrooms`, `amenities` (AND), và lọc không gian 2 lớp (Bounding Box SQL + Exact Haversine `<= max_distance_km`).
+2. **Chấm điểm Hybrid Search & RRF Multi-Source Pool**: Kết hợp độ tương đồng Cosine trên vector 768 chiều (`intfloat/multilingual-e5-base`, `alpha = 0.7`) và PostgreSQL Full-Text Search tiếng Việt không dấu (`ts_rank_cd` + `public.f_unaccent` + GIN `idx_listings_fts_unaccent`) thông qua **Reciprocal Rank Fusion (`RRF`, `k = 60`)**, hợp nhất thêm nhánh gần nhất (20%) và nhánh `price_score` (20%) thành **Multi-source Candidate Pool (`>= 250` ứng viên)**:
+   $$\text{RRF Score} = \frac{0.70}{60 + \text{rank}_{\text{dense}}} + \frac{0.30}{60 + \text{rank}_{\text{sparse}}}, \quad \text{HybridSim} = 0.70 \times \text{DenseSim} + 0.30 \times \text{SparseNorm}$$
 
 ### 2.2. Giai đoạn 2 — 5-Factor Dynamic MCDM Reranking (`app/services/reranker.py`)
-Top 50 ứng viên được xếp hạng lại theo 5 tiêu chí với trọng số thích ứng động ($\sum w_k = 1.0$):
-- **`price`**: Điểm hợp lý giá `price_score` $\in [0.0, 1.0]$ từ mô hình ML Conformal Prediction.
-- **`safety`**: Điểm an ninh `safety_score` $\in [0.0, 1.0]$ trích xuất từ bằng chứng thực tế trong mô tả.
-- **`semantic`**: Độ tương đồng ngữ nghĩa `similarity_score` $\in [0.0, 1.0]$.
-- **`location`** *(Động — bật khi có `lat`, `lng`)*: Độ gần địa lý tính bằng công thức Haversine ($\le 1\text{km} \rightarrow 1.0$, giảm tuyến tính đến $10\text{km} \rightarrow 0.0$).
-- **`amenity`** *(Động — bật khi có yêu cầu `amenities`)*: Điểm khớp trung bình các tiện ích người dùng yêu cầu trên `concept_scores` (hỗ trợ chuẩn hóa cả mã tiếng Anh lẫn từ khóa tiếng Việt có dấu như `"máy lạnh" -> "aircon"`, `"gác lửng" -> "mezzanine"`).
+Toàn bộ Candidate Pool được xếp hạng lại theo 5 tiêu chí với trọng số cơ sở mặc định (`location=0.25`, `price=0.25`, `safety=0.20`, `amenity=0.20`, `semantic=0.10`), chuẩn hóa $L_1$ ($\sum w_k = 1.0$) và nhân nhẹ hệ số độ mới/đầy đủ tin đăng (`quality_factor` $\in [0.846 .. 1.00]$):
+- **`price`**: Kết hợp điểm hợp lý giá ML `price_score` $\in [0.0, 1.0]$ và độ khớp ngân sách (`budget_band_fit = 1.0` trong `[0.65 * max_price .. max_price]`; chỉ ưu tiên rẻ tối đa `85%` `savings_ratio` khi bật `prefer_cheapest=True`).
+- **`semantic`**: Độ tương đồng ngữ nghĩa lai `similarity_score` $\in [0.0, 1.0]$.
+- **`location`** *(Động — bật khi có `lat`, `lng`)*: Khoảng cách Haversine áp dụng **suy giảm mũ bán rã (Exponential Half-life)**: `<= 0.8 km` đạt `1.0`, `> max_distance_km` nhận `0.0`, trong bán kính hợp lệ giảm theo `exp(-ln(2) * (dist - 0.8) / 3.0)`.
+- **`amenity`** *(Mặc định bật mức nền nhẹ `0.10` theo `amenity_overall`; bật đầy đủ khi có `preferred_amenities` hoặc `include_amenity_overall=True`)*: Chấm `70%` độ khớp tiện ích ưu tiên mềm (`preferred_amenities` trên `concept_scores`) + `30%` điểm tiện nghi tổng thể v2 (`amenity_overall`).
+- **`safety`** *(Động — chỉ bật khi người dùng nhắc tới an ninh/an toàn, có tiện ích an ninh, `include_safety=True`, hoặc custom `weights['safety'] > 0`)*: Điểm an ninh v2 `safety_score` $\in [0.0, 1.0]$.
 
 Hàm `explain_match(breakdown)` xuất ra đóng góp của từng tiêu chí (`top_factors`, `weak_factors`) để **AI Agent** và **Frontend** giải thích minh bạch lý do đề xuất.
 

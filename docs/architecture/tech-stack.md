@@ -77,10 +77,10 @@ flowchart TD
 
 ### 2.4. `crawler/` — Thu Thập Dữ Liệu, ML Định Giá & ETL Pipeline
 * **Môi trường ảo:** `crawler/.venv` (Python 3.13+)
-* **Cơ sở dữ liệu Staging:** SQLite (`crawler/data/staging.db`, chế độ WAL mode + Normal Synchronous).
+* **Cơ sở dữ liệu Staging:** SQLite (`crawler/data/raw/staging.db`, chế độ WAL mode + Normal Synchronous).
 * **AI & Machine Learning:**
-  * Google GenAI SDK (Gemini 2.5) trích xuất đặc trưng bài đăng chống ảo giác (`verify_evidence`).
-  * CatBoost / LightGBM / XGBoost kèm Mondrian Conformal Prediction (Thẩm định giá thuê & khoảng tin cậy).
+  * Google GenAI SDK (Gemini, mặc định `gemini-3.5-flash-lite`, tùy chỉnh qua `GEMINI_MODEL`) trích xuất đặc trưng bài đăng chống ảo giác (`verify_evidence`).
+  * LightGBM + XGBoost Ensemble kèm Mondrian Conformal Prediction (Thẩm định giá thuê & khoảng tin cậy).
   * `sentence-transformers` sinh vector ngữ nghĩa 768 chiều.
   * Pandas, NumPy, PyArrow.
 * **Cơ chế dùng chung:**
