@@ -54,7 +54,11 @@ function GeminiKeyModalBody({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const hasExistingKey = Boolean(currentApiKey.trim());
-  const canBypassNetworkError = errorResult?.code === "NETWORK_ERROR";
+  const canBypassVerify = Boolean(
+    errorResult &&
+      errorResult.code !== "EMPTY" &&
+      errorResult.code !== "INVALID_FORMAT",
+  );
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -187,7 +191,7 @@ function GeminiKeyModalBody({
             </div>
             <ol className="text-xs text-[#4A5550] space-y-1 list-decimal list-inside leading-relaxed">
               <li>Đăng nhập tài khoản Google tại Google AI Studio.</li>
-              <li>Bấm <strong>Create API key</strong> và sao chép mã bắt đầu bằng <code className="font-mono text-[#0F5F4A]">AIza...</code>.</li>
+              <li>Bấm <strong>Create API key</strong> và sao chép API Key vừa tạo.</li>
               <li>Dán vào ô bên dưới — trình duyệt sẽ kiểm tra trực tiếp với Google.</li>
             </ol>
           </div>
@@ -214,7 +218,7 @@ function GeminiKeyModalBody({
                   if (errorResult) setErrorResult(null);
                   if (successMessage) setSuccessMessage(null);
                 }}
-                placeholder="AIzaSy..."
+                placeholder="Dán Gemini API Key của bạn vào đây..."
                 autoComplete="off"
                 spellCheck={false}
                 className="w-full rounded-xl border border-[#D8E4DF] bg-[#FAF8F4] pl-3.5 pr-10 py-2.5 text-sm font-mono text-[#121E1A] placeholder-[#6F7974] focus:bg-white focus:border-[#0F5F4A] focus:outline-none focus:ring-2 focus:ring-[#0F5F4A]/15 transition"
@@ -290,7 +294,7 @@ function GeminiKeyModalBody({
                 </span>
                 <span>{errorResult.message}</span>
               </div>
-              {canBypassNetworkError && (
+              {canBypassVerify && (
                 <button
                   type="button"
                   onClick={handleBypassSave}

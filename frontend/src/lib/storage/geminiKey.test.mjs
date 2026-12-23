@@ -29,16 +29,20 @@ function createMemoryStorage() {
 }
 
 const VALID_KEY = "AIzaSyTestValidGeminiKey1234567890abcd";
-const SECOND_KEY = "AIzaSyTestSecondGeminiKey9876543210wxyz";
+const ALT_FORMAT_KEY = "AQ.Ab8RN6TestGeminiKey1234567890";
+const SECOND_KEY = "gmn_test_second_key_9876543210wxyz";
 
-test("Nhóm 1: Happy Path - chuẩn hóa, format, mask và verify trực tiếp qua header", async () => {
+test("Nhóm 1: Happy Path - chuẩn hóa, format (kể cả key không bắt đầu bằng AIza), mask và verify trực tiếp qua header", async () => {
   assert.equal(normalizeGeminiApiKey(`  "${VALID_KEY}"\n`), VALID_KEY);
   assert.deepEqual(validateGeminiApiKeyFormat(VALID_KEY), { ok: true });
+  assert.deepEqual(validateGeminiApiKeyFormat(ALT_FORMAT_KEY), { ok: true });
+  assert.deepEqual(validateGeminiApiKeyFormat(SECOND_KEY), { ok: true });
   assert.equal(maskGeminiApiKey(VALID_KEY), "AIza...abcd");
+  assert.equal(maskGeminiApiKey(ALT_FORMAT_KEY), "AQ.A...7890");
 
   let capturedUrl = "";
   let capturedHeaders = null;
-  const result = await verifyGeminiApiKeyDirect(`  ${VALID_KEY}  `, async (url, init) => {
+  const result = await verifyGeminiApiKeyDirect(`  ${ALT_FORMAT_KEY}  `, async (url, init) => {
     capturedUrl = url;
     capturedHeaders = init?.headers ?? null;
     return { ok: true, status: 200 };
@@ -46,15 +50,14 @@ test("Nhóm 1: Happy Path - chuẩn hóa, format, mask và verify trực tiếp 
 
   assert.deepEqual(result, { ok: true });
   assert.equal(capturedUrl, GOOGLE_GEMINI_VERIFY_URL);
-  assert.equal(capturedUrl.includes(VALID_KEY), false);
-  assert.equal(capturedHeaders["x-goog-api-key"], VALID_KEY);
+  assert.equal(capturedUrl.includes(ALT_FORMAT_KEY), false);
+  assert.equal(capturedHeaders["x-goog-api-key"], ALT_FORMAT_KEY);
 });
 
-test("Nhóm 2: Boundary & Edge Cases - key rỗng, sai format, 401/403/429, lỗi mạng và storage hỏng", async () => {
+test("Nhóm 2: Boundary & Edge Cases - key rỗng, chứa khoảng trắng, quá ngắn, 401/403/429, lỗi mạng và storage hỏng", async () => {
   assert.equal(validateGeminiApiKeyFormat("   ").code, "EMPTY");
-  assert.equal(validateGeminiApiKeyFormat("AIza bad key with space 123456789012345").code, "INVALID_FORMAT");
-  assert.equal(validateGeminiApiKeyFormat("sk-openai-12345678901234567890123456").code, "INVALID_FORMAT");
-  assert.equal(validateGeminiApiKeyFormat("AIzaTooShort").code, "INVALID_FORMAT");
+  assert.equal(validateGeminiApiKeyFormat("bad key with space 1234567890").code, "INVALID_FORMAT");
+  assert.equal(validateGeminiApiKeyFormat("short").code, "INVALID_FORMAT");
   assert.equal(maskGeminiApiKey(""), "");
   assert.equal(maskGeminiApiKey("AIza123"), "••••");
 

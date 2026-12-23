@@ -53,7 +53,7 @@ export function normalizeGeminiApiKey(raw: string): string {
 }
 
 /**
- * Kiểm tra định dạng cơ bản của Google Gemini API Key (bắt đầu bằng AIza, không chứa khoảng trắng).
+ * Kiểm tra định dạng cơ bản của Google Gemini API Key (không ép cứng tiền tố để hỗ trợ cả các định dạng key mới).
  */
 export function validateGeminiApiKeyFormat(raw: string): KeyValidationResult {
   const key = normalizeGeminiApiKey(raw);
@@ -71,14 +71,7 @@ export function validateGeminiApiKeyFormat(raw: string): KeyValidationResult {
       message: "API Key không được chứa khoảng trắng ở giữa.",
     };
   }
-  if (!key.startsWith("AIza")) {
-    return {
-      ok: false,
-      code: "INVALID_FORMAT",
-      message: "Gemini API Key hợp lệ thường bắt đầu bằng \"AIza\". Vui lòng kiểm tra lại.",
-    };
-  }
-  if (key.length < 30) {
+  if (key.length < 10) {
     return {
       ok: false,
       code: "INVALID_FORMAT",
