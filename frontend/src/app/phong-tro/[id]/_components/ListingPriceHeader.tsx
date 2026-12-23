@@ -31,10 +31,22 @@ export default function ListingPriceHeader({
           </span>
         )}
         <button
+          type="button"
           onClick={onToggleSave}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-[#DCECE4] bg-[#F5FBF7] px-3 py-1.5 text-xs font-semibold text-[#0F5F4A]"
+          aria-pressed={isSaved}
+          className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            isSaved
+              ? "border-[#0F5F4A] bg-[#0F5F4A] text-white hover:bg-[#0B4A39]"
+              : "border-[#DCECE4] bg-[#F5FBF7] text-[#0F5F4A] hover:bg-[#E6F4EE]"
+          }`}
         >
-          <span className="material-symbols-outlined text-[16px]">{isSaved ? "bookmark_added" : "bookmark"}</span>
+          <span
+            className={`material-symbols-outlined text-[16px] ${
+              isSaved ? "material-symbols-filled" : ""
+            }`}
+          >
+            {isSaved ? "bookmark_added" : "bookmark"}
+          </span>
           {isSaved ? "Đã lưu" : "Lưu tin"}
         </button>
       </div>

@@ -21,8 +21,10 @@ from core.config import DEFAULT_RADIUS_KM
 from domain.enums import Amenity, RoomType
 from domain.schemas import RoomItem, UserPreferenceState, format_vnd_million
 from safety.grounding import (
+    AMOUNT_TOLERANCE_VND,
     PRICE_FILTER_TOLERANCE,
     AnswerGroundingResult,
+    parse_vnd_amounts,
     verify_answer_grounding,
 )
 from utils.freeze import deep_freeze
@@ -39,6 +41,23 @@ _FAKE_SUCCESS_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bhomigo\s+da\s+tim\s+duoc\s+\d+\s+phong\b"),
     re.compile(r"\bgoi\s+y\s+(?:\d+\s+)?phong\s+tot\s+nhat\b"),
 )
+
+_COMMON_FALSE_DENIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\b(?:tam\s+dung|ngung|huy)\s+(?:viec\s+)?tim\s+kiem\b"),
+    re.compile(r"\b(?:chua|khong)\s+tim\s+(?:duoc|thay)\s+(?:phong|lua\s+chon)\b"),
+    re.compile(r"\b(?:chua|khong)\s+co\s+phong(?:\s+tro)?\s+(?:nao\s+)?phu\s+hop\b"),
+)
+
+_PAGE_DENIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\b(?:chua|khong)\s+co\s+(?:du\s+lieu|danh\s+sach|thong\s+tin)(?:\s+\w+){0,3}\s+(?:cho\s+|o\s+|cua\s+)?(?:trang|page)\b"),
+    re.compile(r"\b(?:chua|khong)\s+(?:the\s+)?chuyen(?:\s+sang|\s+toi|\s+qua)?\s+(?:duoc\s+)?(?:trang|page)\b"),
+    re.compile(r"\bkhong\s+chuyen\s+duoc\s+(?:sang\s+|toi\s+|qua\s+)?(?:trang|page)\b"),
+)
+
+_TITLE_STOPWORDS = frozenset({
+    "phong", "tro", "cho", "thue", "gia", "re", "gan", "dep", "moi",
+    "co", "va", "tai", "o", "can", "ho", "nha", "duong", "phuong", "quan",
+})
 
 
 @dataclass(frozen=True)
@@ -393,6 +412,19 @@ def derive_dod_spec(
         )
 
     if include_answer_checks:
+        if intent in ("new_search", "refine_search", "page_navigation"):
+            conds.append(
+                DoDCondition(
+                    requirement_id="req_rooms_addressed",
+                    requirement_desc="Câu trả lời phải trình bày trực tiếp danh sách phòng đã truy xuất, không tự phủ nhận dữ liệu đang có",
+                    condition_id="cond_rooms_addressed",
+                    description="Khi hệ thống có phòng, câu trả lời không được tự phủ nhận/tạm dừng tìm kiếm/nói thiếu trang và phải nhắc ít nhất 1 phòng thực tế",
+                    verifier_type="state_code",
+                    operator="rooms_addressed",
+                    threshold=1,
+                    unit="room",
+                )
+            )
         conds.append(
             DoDCondition(
                 requirement_id="req_factual_grounding",
@@ -473,6 +505,72 @@ def _coerce_rooms(raw_rooms: Any) -> list[RoomItem]:
 def _has_fake_success_claim(answer_text: str) -> bool:
     norm = " ".join(strip_accents((answer_text or "").lower()).split())
     return any(p.search(norm) for p in _FAKE_SUCCESS_PATTERNS)
+
+
+def _has_false_denial_claim(answer_text: str, *, is_page_nav: bool = False) -> Optional[str]:
+    """Phát hiện câu trả lời tự phủ nhận dữ liệu đang có (tạm dừng tìm kiếm, chưa có dữ liệu trang, chưa thể chuyển trang...)."""
+    norm = " ".join(strip_accents((answer_text or "").lower()).split())
+    if not norm:
+        return None
+    patterns = (
+        (*_COMMON_FALSE_DENIAL_PATTERNS, *_PAGE_DENIAL_PATTERNS)
+        if is_page_nav
+        else _COMMON_FALSE_DENIAL_PATTERNS
+    )
+    for p in patterns:
+        m = p.search(norm)
+        if m:
+            return m.group(0)
+    return None
+
+
+def _answer_mentions_any_room(answer_text: str, rooms: Sequence[RoomItem]) -> bool:
+    """Kiểm tra câu trả lời có thực sự nhắc tới ít nhất 1 phòng trong danh sách `rooms` hiện tại."""
+    raw = answer_text or ""
+    ans_low = raw.lower()
+    ans_norm = " ".join(strip_accents(ans_low).split())
+    if not ans_norm or not rooms:
+        return False
+
+    ranks = {int(getattr(r, "rank", 0) or 0) for r in rooms if getattr(r, "rank", None)}
+    for r in rooms:
+        rid = str(getattr(r, "id", "") or "").strip()
+        if rid and rid.lower() in ans_low:
+            return True
+
+    for m in re.finditer(r"\b(?:top|phong(?:\s+so)?|lua\s+chon)\s*[-#]?\s*(\d+)\b", ans_norm):
+        if int(m.group(1)) in ranks:
+            return True
+
+    for m in re.finditer(r"(?:^|\n)\s*(\d+)\.\s+", ans_norm):
+        if int(m.group(1)) in ranks:
+            return True
+
+    room_prices = [float(r.priceNum) for r in rooms if getattr(r, "priceNum", 0) and r.priceNum > 0]
+    if room_prices:
+        for _, val in parse_vnd_amounts(raw):
+            if any(abs(val - p) <= AMOUNT_TOLERANCE_VND for p in room_prices):
+                return True
+
+    for r in rooms:
+        title_norm = " ".join(strip_accents(str(getattr(r, "title", "") or "").lower()).split())
+        if not title_norm:
+            continue
+        if len(title_norm) >= 6 and title_norm in ans_norm:
+            return True
+        tokens = [
+            tok for tok in re.findall(r"[a-z0-9]+", title_norm)
+            if len(tok) >= 3 and tok not in _TITLE_STOPWORDS
+        ]
+        unique_tokens = list(dict.fromkeys(tokens))
+        if len(unique_tokens) >= 2:
+            hit_count = sum(1 for tok in unique_tokens if re.search(rf"\b{re.escape(tok)}\b", ans_norm))
+            if hit_count >= 2:
+                return True
+        elif len(unique_tokens) == 1 and re.search(rf"\b{re.escape(unique_tokens[0])}\b", ans_norm):
+            return True
+
+    return False
 
 
 def _evaluate_rubric_relevance(
@@ -933,6 +1031,43 @@ def verify_dod(
             evaluated.append(replace(cond, actual_value="pending_human_review", passed=None))
             continue
 
+        if cid == "cond_rooms_addressed":
+            if not rooms or admin_not_found or location_not_found or ambiguous_cands or search_error:
+                evaluated.append(
+                    replace(
+                        cond,
+                        actual_value="no_rooms_to_present",
+                        passed=None,
+                        unverifiable_reason="Không có danh sách phòng cần trình bày trong trạng thái hiện tại",
+                    )
+                )
+                continue
+            is_page_nav = (spec.intent == "page_navigation") or bool(frozen_state.get("page_switched"))
+            denial = _has_false_denial_claim(candidate_answer, is_page_nav=is_page_nav)
+            r_first = getattr(rooms[0], "rank", 1) or 1
+            r_last = getattr(rooms[-1], "rank", len(rooms)) or len(rooms)
+            cur_page = frozen_state.get("current_page")
+            page_note = f", Trang {cur_page}" if (is_page_nav and cur_page) else ""
+            if denial:
+                updated = replace(cond, actual_value=f"false_denial:{denial}", passed=False)
+                evaluated.append(updated)
+                _record_failure(
+                    updated,
+                    f"Hệ thống ĐÃ tải sẵn {len(rooms)} phòng (Top {r_first}–{r_last}{page_note}), "
+                    f"KHÔNG được nói '{denial}'; hãy trình bày trực tiếp danh sách phòng trong <rooms_data>.",
+                )
+            elif not _answer_mentions_any_room(candidate_answer, rooms):
+                updated = replace(cond, actual_value=0, passed=False)
+                evaluated.append(updated)
+                _record_failure(
+                    updated,
+                    f"Hệ thống đã truy xuất {len(rooms)} phòng (Top {r_first}–{r_last}{page_note}) "
+                    "nhưng câu trả lời chưa đề cập phòng nào trong <rooms_data>; hãy trình bày trực tiếp các phòng nổi bật.",
+                )
+            else:
+                evaluated.append(replace(cond, actual_value="addressed", passed=True))
+            continue
+
         if cid == "cond_factual_grounding":
             if not rooms and _has_fake_success_claim(candidate_answer):
                 updated = replace(cond, actual_value=0.0, passed=False)
@@ -1001,4 +1136,5 @@ __all__ = [
     "DoDReport",
     "derive_dod_spec",
     "verify_dod",
+    "_has_false_denial_claim",
 ]

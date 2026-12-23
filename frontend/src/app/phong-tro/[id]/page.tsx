@@ -24,13 +24,14 @@ import { DEFAULT_PROPERTY_IMAGE } from "@/lib/constants/property";
 import { formatPrice, resolveListingImages } from "@/lib/utils/listing";
 import { toAmenities, toFurnishingLabel } from "@/lib/utils/amenities";
 import BackendConnectionError from "@/components/BackendConnectionError";
+import { useFavorites } from "@/context/FavoritesContext";
+import { toFavoriteFromListingDetail } from "@/lib/storage/favorites";
 
 export default function PropertyDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const [showPhone, setShowPhone] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
   const [selectedImgIdx, setSelectedImgIdx] = useState(0);
+  const { isFavorite, isHydrated, toggleFavorite } = useFavorites();
 
   const { listing, apiError, isLoading } = useListingDetail(params.id);
   const { listings: similarListings } = useSimilarListings(listing);
@@ -40,6 +41,22 @@ export default function PropertyDetailPage() {
   const location = listing?.address_raw || FALLBACK_LISTING_LOCATION;
   const price = listing?.price_string || formatPrice(listing?.price_vnd);
   const area = listing?.area_m2 ? `${listing.area_m2} m²` : FALLBACK_LISTING_AREA;
+  const listingId = String(listing?.id ?? params.id);
+  const isSaved = isHydrated && isFavorite(listingId);
+
+  const handleToggleSave = () => {
+    toggleFavorite(
+      toFavoriteFromListingDetail(listingId, {
+        title,
+        location,
+        price,
+        area,
+        image: images[0] || DEFAULT_PROPERTY_IMAGE,
+        badge: listing?.room_type?.name || "Phòng trọ",
+        source: listing?.source ?? undefined,
+      }),
+    );
+  };
 
   if (isLoading) {
     return <SiteLayout className="bg-[#FAF8F4]"><DetailPageSkeleton /></SiteLayout>;
@@ -106,7 +123,7 @@ export default function PropertyDetailPage() {
               price={price}
               area={area}
               isSaved={isSaved}
-              onToggleSave={() => setIsSaved(!isSaved)}
+              onToggleSave={handleToggleSave}
               isExpired={listing?.is_expired || listing?.is_active === false}
             />
 

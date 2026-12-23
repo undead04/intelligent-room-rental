@@ -12,6 +12,20 @@ export type {
   AgentTraceEvent,
 };
 
+export interface RoomResultSnapshot {
+  id: string;
+  turnNumber: number;
+  title: string;
+  subtitle?: string;
+  createdAt: number;
+  rooms: RoomItem[];
+  currentPage: number;
+  totalPages: number;
+  totalRooms: number;
+  preferences?: UserPreferenceState | null;
+  selectedRoomId?: string;
+}
+
 export interface ChatMessage {
   id: string;
   sender: "user" | "ai";
@@ -25,4 +39,5 @@ export interface ChatMessage {
   traceEvents?: AgentTraceEvent[];
   isStreaming?: boolean;
   statusText?: string;
+  roomSnapshot?: RoomResultSnapshot;
 }

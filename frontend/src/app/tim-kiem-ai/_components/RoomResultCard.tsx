@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { useFavorites } from "@/context/FavoritesContext";
+import { toFavoriteFromRoomItem } from "@/lib/storage/favorites";
 import type { RoomItem } from "@/app/tim-kiem-ai/types";
 
 interface RoomResultCardProps {
@@ -8,8 +12,15 @@ interface RoomResultCardProps {
 }
 
 export default function RoomResultCard({ room, isSelected, onSelect }: RoomResultCardProps) {
+  const { isFavorite, isHydrated, toggleFavorite } = useFavorites();
+  const saved = isHydrated && isFavorite(room.id);
   const areaTag = room.tags.find((tag) => /^\d+(\.\d+)?\s*(m²|m2)$/i.test(tag) || tag.includes("m²") || tag.includes("m2"));
   const displayTags = areaTag ? room.tags.filter((t) => t !== areaTag) : room.tags;
+
+  const handleToggleFavorite = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    toggleFavorite(toFavoriteFromRoomItem(room));
+  };
 
   return (
     <article
@@ -40,11 +51,10 @@ export default function RoomResultCard({ room, isSelected, onSelect }: RoomResul
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-1.5">
               <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full tracking-wide uppercase whitespace-nowrap ${
-                  room.rank === 1
-                    ? "bg-[#0F5F4A] text-white"
-                    : "bg-[#E6F4EE] text-[#0F5F4A] border border-[#0F5F4A]/20"
-                }`}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full tracking-wide uppercase whitespace-nowrap ${room.rank === 1
+                  ? "bg-[#0F5F4A] text-white"
+                  : "bg-[#E6F4EE] text-[#0F5F4A] border border-[#0F5F4A]/20"
+                  }`}
               >
                 {room.rankText}
               </span>
@@ -81,10 +91,12 @@ export default function RoomResultCard({ room, isSelected, onSelect }: RoomResul
               <span className="truncate">{room.address}</span>
             </p>
 
-            <div className="text-[11px] font-semibold text-[#0F5F4A] mt-0.5 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[13px] shrink-0">near_me</span>
-              <span className="truncate">{room.distance}</span>
-            </div>
+            {
+              room.distance && (<div className="text-[11px] font-semibold text-[#0F5F4A] mt-0.5 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[13px] shrink-0">near_me</span>
+                <span className="truncate">{room.distance}</span>
+              </div>)
+            }
           </div>
 
           {/* Tags */}
@@ -101,7 +113,28 @@ export default function RoomResultCard({ room, isSelected, onSelect }: RoomResul
       </div>
 
       {/* Action buttons */}
-      <div className="flex items-center justify-end gap-2 mt-2.5 pt-2 border-t border-[#F5F2EB]">
+      <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-[#F5F2EB]">
+        <button
+          type="button"
+          onClick={handleToggleFavorite}
+          aria-pressed={saved}
+          aria-label={saved ? `Bỏ lưu ${room.title}` : `Lưu ${room.title}`}
+          className={`px-3 py-1.5 text-[11.5px] font-semibold rounded-full border transition inline-flex items-center gap-1 cursor-pointer ${
+            saved
+              ? "bg-[#E6F4EE] border-[#0F5F4A]/35 text-[#0F5F4A] hover:bg-[#D5ECE2]"
+              : "bg-white border-[#E8E4DC] text-[#4A5550] hover:border-[#0F5F4A] hover:text-[#0F5F4A]"
+          }`}
+        >
+          <span
+            className={`material-symbols-outlined text-[15px] ${
+              saved ? "material-symbols-filled text-[#0F5F4A]" : ""
+            }`}
+          >
+            {saved ? "bookmark_added" : "bookmark"}
+          </span>
+          <span>{saved ? "Đã lưu" : "Lưu"}</span>
+        </button>
+
         <Link
           href={`/phong-tro/${room.id}`}
           target="_blank"
@@ -110,7 +143,6 @@ export default function RoomResultCard({ room, isSelected, onSelect }: RoomResul
           className="px-3.5 py-1.5 text-[11.5px] font-bold text-white bg-[#0F5F4A] hover:bg-[#0B4A39] rounded-full transition shadow-2xs inline-flex items-center gap-1"
         >
           <span>Xem chi tiết</span>
-          <span className="material-symbols-outlined text-[13px]">open_in_new</span>
         </Link>
       </div>
     </article>

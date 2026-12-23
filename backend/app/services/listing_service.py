@@ -81,10 +81,11 @@ class ListingService:
         room_type_id: Optional[int],
         last_d: Optional[int] = None,
     ) -> PriceStatsResponse:
-        now = datetime.now(timezone.utc)
+        # Demo fallback: cố định mốc thời gian về tháng 10/2026 do chưa cập nhật dữ liệu mới
+        # now = datetime.now(timezone.utc)
+        now = datetime(2026, 11, 10, 23, 59, 59, tzinfo=timezone.utc)
         current_month, prev_month = month_boundaries(now)
         since_date = (now - timedelta(days=last_d)) if (last_d is not None and last_d > 0) else None
-
         base_filters = [
             Listing.region_id == city_id,
             Listing.price_vnd.isnot(None),

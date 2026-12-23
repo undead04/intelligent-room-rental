@@ -436,8 +436,17 @@ def _evidence_areas(
     return ev
 
 
-def _evidence_distances(rooms: Sequence[RoomItem], extra_texts: Iterable[str]) -> list[float]:
-    ev = [v for r in rooms for _, v in parse_distances(r.distance)]
+def _evidence_distances(
+    rooms: Sequence[RoomItem],
+    extra_texts: Iterable[str],
+    pref: Optional[UserPreferenceState] = None,
+) -> list[float]:
+    ev: list[float] = []
+    for r in rooms:
+        for field_text in (r.distance, r.title, r.address):
+            ev.extend(v for _, v in parse_distances(field_text))
+    if pref and getattr(pref, "max_distance_km", None):
+        ev.append(float(pref.max_distance_km) * 1000.0)
     for t in extra_texts:
         ev.extend(v for _, v in parse_distances(t))
     return ev
@@ -702,7 +711,7 @@ def _validate_tier3_external_cross_check(
         )
 
     # 4. Khoảng cách
-    dist_refs = _evidence_distances(rooms, extra_texts)
+    dist_refs = _evidence_distances(rooms, extra_texts, pref=preferences)
     bad_dist: list[str] = []
     for raw, val in parse_distances(answer_text):
         checked += 1
@@ -821,6 +830,7 @@ def critic_answer_validation(
     rooms: Sequence[RoomItem],
     extra_texts: Iterable[str] = (),
     user_text: str = "",
+    task_context: str = "",
 ) -> CriticVerificationReport:
     """Kiểm tra 2 chiều ở runtime:
     1. Groundedness/Faithfulness: Bắt các phát biểu ảo giác, bịa đặt về phòng (unsupported_claims).
@@ -831,6 +841,11 @@ def critic_answer_validation(
 
     data = json.dumps([compact_room(r) for r in rooms], ensure_ascii=False)
     tool_data = "\n".join(extra_texts)[:6000]
+    task_section = (
+        f"<task_context>\n{task_context.strip()}\n</task_context>\n"
+        if (task_context or "").strip()
+        else ""
+    )
     user_section = f"<user_query>\n{user_text}\n</user_query>\n" if (user_text or "").strip() else ""
     system_prompt = (
         "Bạn là kiểm chứng viên chất lượng câu trả lời của AI tư vấn phòng trọ Homigo.\n"
@@ -842,11 +857,13 @@ def critic_answer_validation(
         "mà <answer> hoàn toàn bỏ qua hoặc trả lời lạc đề, hãy liệt kê câu hỏi bị bỏ sót.\n"
         "LƯU Ý: Nếu <user_query> chỉ là câu tìm kiếm phòng thông thường (ví dụ: 'tìm phòng dưới 3 triệu gần UIT') "
         "và <answer> đã đề xuất các phòng phù hợp thì unaddressed_questions là rỗng [].\n"
+        "Nếu có <task_context>, hãy đối chiếu <answer> theo đúng trạng thái/phạm vi hệ thống đã chốt trong <task_context>.\n"
         "Nếu mọi tiêu chí đều đạt chuẩn, trả về 2 danh sách rỗng."
     )
     human_prompt = (
         f"<rooms_data>\n{data}\n</rooms_data>\n"
         f"<tool_data>\n{tool_data}\n</tool_data>\n"
+        f"{task_section}"
         f"{user_section}"
         f"<answer>\n{answer_text}\n</answer>"
     )

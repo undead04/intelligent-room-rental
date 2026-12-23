@@ -57,6 +57,16 @@ def make_clarification_node(deps: Deps):
             lines = [f"- {'Người dùng' if r == 'user' else 'Trợ lý Homigo'}: {m}" for r, m in hist]
             hist_str = "Lịch sử đối thoại gần nhất (không hỏi lại thông tin người dùng đã trả lời):\n" + "\n".join(lines) + "\n\n"
 
+        intent = str(state.get("intent") or "")
+        has_loc = bool(
+            pref is not None
+            and (
+                getattr(pref, "location_text", None)
+                or getattr(pref, "has_point", False)
+                or getattr(pref, "district_id", None)
+                or getattr(pref, "city_id", None)
+            )
+        )
         budget_suggestions = _budget_hint_suggestions(pref) if needs_budget else []
 
         if model is not None:
@@ -73,6 +83,17 @@ def make_clarification_node(deps: Deps):
                     "Người dùng nhắc tới một địa danh chung chung chưa có tên riêng"
                     f" (nhóm: {vague.get('category')}, khu vực: {vague.get('region') or 'chưa rõ'}). "
                     "Hãy hỏi lại tên cụ thể và đề xuất 3-4 địa điểm nổi tiếng tương ứng tại khu vực đó."
+                )
+            elif intent in ("new_search", "refine_search") and not has_loc:
+                guide = (
+                    "Người dùng ĐÃ nêu rõ ý định tìm phòng nhưng CHƯA cung cấp khu vực/địa danh cụ thể. "
+                    "Hãy ghi nhận ngắn gọn các tiêu chí họ đã nêu (nếu có) và hỏi thẳng họ muốn tìm ở khu vực, quận/huyện hay gần trường/địa điểm nào "
+                    "(gợi ý 3-4 khu vực phổ biến vào `suggestions`). Trình bày ngắn gọn bằng Markdown (**in đậm**, danh sách `-`; không dùng bảng hay `---`)."
+                )
+            elif intent == "room_followup":
+                guide = (
+                    "Người dùng đang hỏi chi tiết về phòng nhưng hiện phiên chat CHƯA có danh sách phòng nào được đề xuất. "
+                    "Hãy thông báo ngắn gọn, lịch sự và mời họ cho biết khu vực cùng ngân sách để mình tìm phòng trước."
                 )
             else:
                 guide = (

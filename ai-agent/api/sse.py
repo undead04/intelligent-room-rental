@@ -58,7 +58,7 @@ def _describe_node_update(node_name: str, update: dict[str, Any]) -> tuple[str, 
         if update.get("search_error"):
             return "Truy vấn phòng (Vector Search)", "Gặp lỗi kết nối khi truy vấn tìm kiếm phòng.", "error"
         rooms = update.get("retrieved_rooms", [])
-        return "Truy vấn phòng (Vector Search)", f"Tìm thấy {len(rooms)} phòng phù hợp từ cơ sở dữ liệu.", "ok"
+        return "Tổng hợp kết quả tìm phòng (Lọc & Xếp hạng)", f"Tìm thấy {len(rooms)} phòng phù hợp từ cơ sở dữ liệu.", "ok"
 
     if node_name == "decision_node":
         insights = update.get("insights")

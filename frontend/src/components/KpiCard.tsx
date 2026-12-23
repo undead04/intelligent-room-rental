@@ -10,8 +10,8 @@ interface KpiCardProps {
 
 const TONE_STYLES = {
   emerald: { icon: "bg-[#E6F4EE] text-[#0F5F4A]", value: "text-[#0F5F4A]", unit: "" },
-  neutral: { icon: "bg-[#E6F4EE] text-[#0F5F4A]", value: "text-[#121E1A]", unit: "" },
-  coral: { icon: "bg-[#FFF0ED] text-[#FF6B4A]", value: "text-[#FF6B4A]", unit: "font-semibold" },
+  neutral: { icon: "bg-[#E6F4EE] text-[#0F5F4A]", value: "text-[#0F5F4A]", unit: "" },
+  coral: { icon: "bg-[#FFF0ED] text-[#FF6B4A]", value: "text-[#0F5F4A]", unit: "font-semibold" },
 } as const;
 
 export default function KpiCard({

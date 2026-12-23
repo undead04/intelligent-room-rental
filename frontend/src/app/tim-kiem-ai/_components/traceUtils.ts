@@ -768,12 +768,23 @@ export function buildTraceStepGroups(events: AgentTraceEvent[]): TraceStepGroup[
       });
     }
 
-    const durationMs = items.reduce((acc, it) => {
+    const nodeExecutedRaw = items
+      .find((it) => it.kind === "generic" && it.eventType === "node_executed")
+      ?.rawEvents[0];
+    const nodeExecutedDuration = nodeExecutedRaw
+      ? nodeExecutedRaw.duration_ms ?? nodeExecutedRaw.elapsed_ms
+      : undefined;
+
+    const summedDurationMs = items.reduce((acc, it) => {
       if (it.kind === "model_call" || it.kind === "tool_call") {
         return acc + (it.durationMs || 0);
       }
       return acc;
     }, 0);
+    const durationMs =
+      typeof nodeExecutedDuration === "number" && nodeExecutedDuration > 0
+        ? nodeExecutedDuration
+        : summedDurationMs;
 
     const group: TraceStepGroup = {
       stepNumber: idx + 1,

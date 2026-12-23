@@ -12,6 +12,8 @@ interface AiChatPanelProps {
   onInputChange: (value: string) => void;
   onSubmit: (event: React.FormEvent) => void;
   onSelectQuestion?: (question: string) => void;
+  activeSnapshotMessageId?: string | null;
+  onSelectSnapshot?: (messageId: string) => void;
 }
 
 const MAX_TEXTAREA_HEIGHT = 132;
@@ -23,6 +25,8 @@ export default function AiChatPanel({
   onInputChange,
   onSubmit,
   onSelectQuestion,
+  activeSnapshotMessageId = null,
+  onSelectSnapshot,
 }: AiChatPanelProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -80,6 +84,8 @@ export default function AiChatPanel({
               isLatest={Boolean(isLatest)}
               isTyping={isTyping}
               onSelectQuestion={onSelectQuestion}
+              activeSnapshotMessageId={activeSnapshotMessageId}
+              onSelectSnapshot={onSelectSnapshot}
             />
           );
         })}

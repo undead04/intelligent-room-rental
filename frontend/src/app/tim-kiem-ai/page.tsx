@@ -26,6 +26,12 @@ export default function AIChatWorkspacePage() {
     preferences,
     selectedRoomId,
     setSelectedRoomId,
+    activeSnapshotMessageId,
+    activeSnapshot,
+    isViewingOlderSnapshot,
+    snapshotCount,
+    selectSnapshot,
+    jumpToLatestSnapshot,
     connectionError,
     resetConversation,
     hasActiveSession,
@@ -67,6 +73,8 @@ export default function AIChatWorkspacePage() {
             inputValue={inputValue}
             onInputChange={setInputValue}
             onSubmit={sendMessage}
+            activeSnapshotMessageId={activeSnapshotMessageId}
+            onSelectSnapshot={selectSnapshot}
             onSelectQuestion={(question) => {
               if (question.includes("Tùy chỉnh tiêu chí") || question.startsWith("✏️")) {
                 setInputValue("Tôi muốn điều chỉnh: ");
@@ -95,6 +103,10 @@ export default function AIChatWorkspacePage() {
             totalRooms={totalRooms}
             isPaging={isPaging}
             onPageChange={goToPage}
+            activeSnapshot={activeSnapshot}
+            isViewingOlderSnapshot={isViewingOlderSnapshot}
+            snapshotCount={snapshotCount}
+            onJumpToLatest={jumpToLatestSnapshot}
           />
 
           {/* COLUMN 3: BẢN ĐỒ VỊ TRÍ & PHÂN TÍCH AGENT (Col span 4) */}

@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { useFavorites } from "@/context/FavoritesContext";
+import { toFavoriteFromListingCard } from "@/lib/storage/favorites";
 import type { ListingCardData } from "@/types";
 
 interface ListingCardProps {
@@ -6,6 +10,15 @@ interface ListingCardProps {
 }
 
 export default function ListingCard({ item }: ListingCardProps) {
+  const { isFavorite, isHydrated, toggleFavorite } = useFavorites();
+  const saved = isHydrated && isFavorite(item.id);
+
+  const handleToggleFavorite = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleFavorite(toFavoriteFromListingCard(item));
+  };
+
   return (
     <Link
       href={`/phong-tro/${item.id}`}
@@ -22,11 +35,23 @@ export default function ListingCard({ item }: ListingCardProps) {
         </span>
         <button
           type="button"
-          onClick={(event) => event.preventDefault()}
-          aria-label={`Lưu ${item.title}`}
-          className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 text-gray-600 hover:text-[#FF6B4A] flex items-center justify-center shadow-xs cursor-pointer"
+          onClick={handleToggleFavorite}
+          aria-label={saved ? `Bỏ lưu ${item.title}` : `Lưu ${item.title}`}
+          aria-pressed={saved}
+          title={saved ? "Bỏ khỏi yêu thích" : "Lưu vào yêu thích"}
+          className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center shadow-xs cursor-pointer transition-colors ${
+            saved
+              ? "bg-[#0F5F4A] text-white hover:bg-[#0B4A39]"
+              : "bg-white/90 text-gray-600 hover:text-[#0F5F4A] hover:bg-white"
+          }`}
         >
-          <span className="material-symbols-outlined text-[18px]">bookmark</span>
+          <span
+            className={`material-symbols-outlined text-[18px] ${
+              saved ? "material-symbols-filled" : ""
+            }`}
+          >
+            bookmark
+          </span>
         </button>
         <div className="absolute bottom-2.5 left-2.5 bg-[#0F5F4A] text-white px-2 py-1.5 rounded-full text-[10px] font-bold shadow-xs">
           {item.source}

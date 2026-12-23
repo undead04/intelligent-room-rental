@@ -8,6 +8,8 @@ Thiết kế theo chuẩn KV-Cache (Prefix Caching), dùng chung cho cả trang 
 
 from __future__ import annotations
 
+from typing import Sequence
+
 from prompts.nlu_prompt import BASE_PROMPT
 
 # ---------------------------------------------------------------------------
@@ -37,6 +39,7 @@ DECISION_RULES = """Bạn là Cố vấn Quyết định Homigo AI. Xử lý the
    - `<rooms_data>` đã có sẵn `title`, `price`, `area_m2`, `address`, `distance`, `room_type`, `bedrooms`, `bathrooms`, `match_percent`, `tags`, `inferred_tags`. Nếu câu hỏi chỉ cần các thông số này hoặc đã có trong `<prefetched_listing_detail>`, TRẢ LỜI TRỰC TIẾP và KHÔNG gọi `get_listing_detail(id)`.
    - Chỉ gọi `get_listing_detail(id)` khi người dùng hỏi chi tiết sâu (cọc, điện/nước, nội quy, mô tả, liên hệ) của phòng chưa có trong `<prefetched_listing_detail>`. Khi có `<focus>`, chỉ tập trung vào phòng đó.
    - Khi `<rooms_data>` có phòng (tìm mới hoặc chuyển trang), hệ thống đã cắt sẵn đúng trang đó: phân tích ngay theo thứ hạng `Top {rank}` (nổi bật nhất, so sánh nhanh, 1-3 lưu ý khi xem phòng), không nói "chưa có dữ liệu trang".
+   - Nếu có thẻ `<task_context>`, hãy tuân thủ tuyệt đối trạng thái và phạm vi hệ thống đã chốt trong `<task_context>` (tìm mới, chuyển trang, bước đa mệnh lệnh) và trình bày trực tiếp `<rooms_data>`; không tự suy diễn ngược câu viết tắt/thiếu dấu thành hủy tìm kiếm hay thiếu dữ liệu trang.
 
 2. An toàn & Trung thực dữ liệu (BẮT BUỘC):
    - Trả lời thẳng câu hỏi theo dữ liệu thật; thiếu thông tin thì nói rõ và gợi ý hỏi chủ trọ.
@@ -81,6 +84,8 @@ def build_zero_result_user_prompt(
     radius_km: float | None = None,
     dropped_summary: tuple[str, ...] | list[str] = (),
     retry_issues: tuple[str, ...] | list[str] = (),
+    intent: str = "",
+    weight_explanations: Sequence[str] = (),
 ) -> str:
     """Đóng gói ngữ cảnh thực tế khi 0 phòng khớp điều kiện để LLM phân tích và phản hồi."""
     budget_str = f"{max_price / 1e6:g} triệu/tháng" if max_price else "Chưa nêu"
@@ -89,6 +94,12 @@ def build_zero_result_user_prompt(
         f"- Khu vực: {loc} | Ngân sách trần: {budget_str}",
         f"- Tiện ích bắt buộc: {amenities_desc}",
     ]
+    notes = [str(x).strip() for x in (weight_explanations or ()) if str(x).strip()][:3]
+    if intent in ("new_search", "refine_search") or notes:
+        ctx_line = "- Xác nhận trạng thái hệ thống: ĐÃ thực thi tìm kiếm theo đúng tiêu chí hiện tại (không hiểu nhầm câu chuyển hướng là hủy tìm kiếm)."
+        if notes:
+            ctx_line += f" Ghi chú cập nhật: {'; '.join(notes)}."
+        lines.append(ctx_line)
     if radius_km is not None:
         lines.append(f"- Bán kính quét: {radius_km:g} km")
     if pref_summary and pref_summary.strip():

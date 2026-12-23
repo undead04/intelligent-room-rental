@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Any
 
-from core.config import LLM_NLU_TEMPERATURE
+from core.config import DEFAULT_PAGE_SIZE, LLM_NLU_TEMPERATURE, MAX_PAGINATION_PAGES
 from graph.deps import Deps
 from graph.nodes.decision import followup_fallback_reply
 from graph.replies import reply_when_no_rooms
 from graph.tracing import emit_verifier_span, resolve_trace_target, traced_call
 from intelligence.insights import template_reply
+from intelligence.payload_builder import build_decision_task_context
 from safety.dod_verifier import (
     _has_fake_success_claim,
     derive_dod_spec,
@@ -118,10 +120,36 @@ def make_verify_node(deps: Deps):
         critic_res = None
         if not issues and deps.enable_critic and deps.verify_answers and grounding_rooms:
             critic_llm = deps.get_llm(temperature=LLM_NLU_TEMPERATURE)
+            paged_pool = state.get("paged_rooms") or grounding_rooms
+            cur_page = max(1, int(state.get("current_page") or 1))
+            total_rooms = len(paged_pool)
+            total_pages = (
+                min(MAX_PAGINATION_PAGES, max(1, math.ceil(total_rooms / DEFAULT_PAGE_SIZE)))
+                if total_rooms > 0
+                else 0
+            )
+            critic_task_ctx = build_decision_task_context(
+                intent=eff_intent,
+                rooms=grounding_rooms,
+                is_followup=bool(state.get("is_followup") or cur_task == "followup"),
+                page_switched=bool(state.get("page_switched")),
+                current_page=cur_page,
+                total_pages=total_pages,
+                total_rooms=total_rooms,
+                current_task=cur_task,
+                pending_tasks=pending_tasks,
+                has_partial_replies=bool(state.get("partial_replies")),
+                weight_explanations=state.get("weight_explanations") or (),
+            ) or ""
             critic_res = traced_call(
                 trace_store.sink(),
                 lambda: critic_answer_validation(
-                    critic_llm, final_text, grounding_rooms, extra_texts, user_text=eff_user_msg
+                    critic_llm,
+                    final_text,
+                    grounding_rooms,
+                    extra_texts,
+                    user_text=eff_user_msg,
+                    task_context=critic_task_ctx,
                 ),
                 node="verify_node",
                 input_data={"user_text": eff_user_msg, "room_count": len(grounding_rooms)},
@@ -217,6 +245,8 @@ def make_verify_node(deps: Deps):
             "search_error": state.get("search_error"),
             "lat": getattr(dod_pref, "lat", None) if dod_pref else None,
             "lng": getattr(dod_pref, "lng", None) if dod_pref else None,
+            "current_page": state.get("current_page"),
+            "page_switched": bool(state.get("page_switched")),
         }
         dod_report = verify_dod(
             spec,

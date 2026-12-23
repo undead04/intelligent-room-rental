@@ -26,8 +26,8 @@ export default function PriceStatsOverview({ stats }: PriceStatsOverviewProps) {
             {priceFluctuation !== null ? (
               <span
                 className={`inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${isPriceUp
-                  ? "bg-[#E6F4EE] text-[#0F5F4A]"
-                  : "bg-[#FEECEC] text-[#D32F2F]"
+                  ? "bg-[#FEECEC] text-[#D32F2F]"
+                  : "bg-[#E6F4EE] text-[#0F5F4A]"
                   }`}
               >
                 <span className="material-symbols-outlined text-[14px]">

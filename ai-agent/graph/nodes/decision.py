@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from typing import Any, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from core.config import DEFAULT_PAGE_SIZE, MAX_PAGINATION_PAGES
 from core.llm import invoke_with_retry
 from domain.enums import amenity_label
 from domain.schemas import _CONCEPT_TAGS, UserPreferenceState
@@ -26,6 +28,7 @@ from intelligence.insights import (
 from intelligence.payload_builder import (
     build_decision_context_message,
     build_decision_query_message,
+    build_decision_task_context,
 )
 from prompts.decision_prompt import (
     build_zero_result_system_prompt,
@@ -247,14 +250,31 @@ def _followup_via_agent(deps: Deps, session: Any, state: dict[str, Any], rooms: 
     pending_tasks = list(state.get("pending_tasks") or [])
     has_pending_followup = (cur_task == "search" and "followup" in pending_tasks)
     if has_pending_followup:
-        scoped_q = (state.get("semantic_query") or state.get("user_message", "")).strip()
-        effective_question = (
-            f"{scoped_q}\n"
-            "(Lưu ý phạm vi bước này: chỉ tóm tắt và so sánh ngắn gọn các phòng vừa tìm được; "
-            "KHÔNG gọi `get_listing_detail` vì phần kiểm tra chi tiết phòng sẽ chạy ở bước kế tiếp.)"
-        )
+        effective_question = (state.get("semantic_query") or state.get("user_message", "")).strip()
     else:
         effective_question = state.get("user_message", "")
+
+    paged_pool = state.get("paged_rooms") or getattr(session, "paged_rooms", None) or rooms
+    cur_page = max(1, int(state.get("current_page") or getattr(session, "current_page", 1) or 1))
+    total_rooms = len(paged_pool)
+    total_pages = (
+        min(MAX_PAGINATION_PAGES, max(1, math.ceil(total_rooms / DEFAULT_PAGE_SIZE)))
+        if total_rooms > 0
+        else 0
+    )
+    task_context = build_decision_task_context(
+        intent=str(state.get("intent") or ""),
+        rooms=rooms,
+        is_followup=is_followup,
+        page_switched=bool(state.get("page_switched")),
+        current_page=cur_page,
+        total_pages=total_pages,
+        total_rooms=total_rooms,
+        current_task=cur_task,
+        pending_tasks=pending_tasks,
+        has_partial_replies=bool(state.get("partial_replies")),
+        weight_explanations=state.get("weight_explanations") or (),
+    )
 
     context_msg = build_decision_context_message(pref, rooms)
     query_msg = build_decision_query_message(
@@ -262,6 +282,7 @@ def _followup_via_agent(deps: Deps, session: Any, state: dict[str, Any], rooms: 
         focus_rank=focus_rank,
         retry_issues=state.get("answer_issues"),
         target_room_detail=room_detail_str or None,
+        task_context=task_context,
     )
     if is_followup:
         hist = (
@@ -398,6 +419,8 @@ def make_decision_node(deps: Deps):
                         radius_km=float(radius_km) if radius_km is not None else None,
                         dropped_summary=dropped_summary,
                         retry_issues=state.get("answer_issues") or (),
+                        intent=str(state.get("intent") or ""),
+                        weight_explanations=state.get("weight_explanations") or (),
                     )
 
                     model_queues = getattr(model, "queues", None)
@@ -448,6 +471,27 @@ def make_decision_node(deps: Deps):
             else:
                 model = deps.get_llm()
                 advice_sys_prompt = getattr(deps, "advice_system_prompt", None) or deps.decision_system_prompt
+                paged_pool = state.get("paged_rooms") or getattr(session, "paged_rooms", None) or rooms
+                cur_page = max(1, int(state.get("current_page") or getattr(session, "current_page", 1) or 1))
+                total_rooms = len(paged_pool)
+                total_pages = (
+                    min(MAX_PAGINATION_PAGES, max(1, math.ceil(total_rooms / DEFAULT_PAGE_SIZE)))
+                    if total_rooms > 0
+                    else 0
+                )
+                task_context = build_decision_task_context(
+                    intent=str(state.get("intent") or ""),
+                    rooms=rooms,
+                    is_followup=bool(state.get("is_followup")),
+                    page_switched=bool(state.get("page_switched")),
+                    current_page=cur_page,
+                    total_pages=total_pages,
+                    total_rooms=total_rooms,
+                    current_task=state.get("current_task"),
+                    pending_tasks=list(state.get("pending_tasks") or []),
+                    has_partial_replies=bool(state.get("partial_replies")),
+                    weight_explanations=state.get("weight_explanations") or (),
+                )
                 advice = traced_call(
                     trace,
                     lambda: generate_advice(
@@ -458,6 +502,7 @@ def make_decision_node(deps: Deps):
                         rooms,
                         retry_issues=state.get("answer_issues"),
                         focus_rank=state.get("focus_rank"),
+                        task_context=task_context,
                     ),
                     node="decision_node",
                     input_data={

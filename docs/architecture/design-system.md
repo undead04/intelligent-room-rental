@@ -78,6 +78,10 @@ Giao diện Homigo theo phong cách **Hiện đại, Tối giản & Thân thiệ
 - **Container:** `bg-white/95 backdrop-blur-md rounded-2xl border border-[#D8E4DF] shadow-sm p-3`
 - **Input Fields:** `bg-[#FAF8F4] border-transparent focus:border-[#0F5F4A] rounded-xl text-sm`
 
+### 4.4. Tiện Ích Lưu Trữ Trình Duyệt (Client-side Patterns)
+- **Phòng trọ yêu thích (`FavoritesContext` + `FavoritesDrawer`):** Lưu trên `localStorage` (`homigo_favorite_rooms_v1`, tối đa 100 phòng, đồng bộ đa tab qua sự kiện `storage`). Nút bookmark trên `Navbar` hiển thị badge số đếm và mở ngăn kéo trượt từ bên phải (xóa từng phòng / xác nhận xóa tất cả inline); icon đã lưu dùng utility `.material-symbols-filled`.
+- **Thẻ dữ liệu đính kèm AI (`RoomSnapshotCard`):** Tại `/tim-kiem-ai`, mỗi lượt tìm kiếm/chuyển trang có kết quả mới đính kèm snapshot vào tin nhắn AI (phong cách Artifact) và lưu phiên tại `localStorage` (`homigo_ai_workspace_session_v3`, fallback đọc `sessionStorage` `v2`). Người dùng bấm qua lại để xem lại bộ phòng & bản đồ của các lượt trước, kèm banner trạng thái và nút quay về mới nhất.
+
 ---
 
 ## 5. 🤖 Hướng Dẫn Tích Hợp Cho Stitch UI (Prompting Context)

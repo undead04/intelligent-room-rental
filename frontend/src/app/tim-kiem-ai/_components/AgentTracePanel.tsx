@@ -700,7 +700,14 @@ function TraceInspectorModal({
         }
         continue;
       }
-      for (const it of g.items) {
+      const hasRealStep = g.items.some(
+        (it) => !(it.kind === "generic" && it.eventType === "node_executed")
+      );
+      const visibleGroupItems = hasRealStep
+        ? g.items.filter((it) => !(it.kind === "generic" && it.eventType === "node_executed"))
+        : g.items;
+
+      for (const it of visibleGroupItems) {
         if (filter === "model" && it.kind !== "model_call") continue;
         if (filter === "tool" && it.kind !== "tool_call") continue;
         if (
@@ -884,9 +891,16 @@ function TraceInspectorModal({
             ) : (
               selectableItems.map(({ group, item, uid }) => {
                 const isSelected = activeEntry?.uid === uid;
-                const itemIdx = item ? group.items.findIndex((x) => x.uid === item.uid) : -1;
+                const displayItems = group.items.some(
+                  (x) => !(x.kind === "generic" && x.eventType === "node_executed")
+                )
+                  ? group.items.filter(
+                      (x) => !(x.kind === "generic" && x.eventType === "node_executed")
+                    )
+                  : group.items;
+                const itemIdx = item ? displayItems.findIndex((x) => x.uid === item.uid) : -1;
                 const stepPrefix =
-                  group.items.length > 1 && itemIdx >= 0
+                  displayItems.length > 1 && itemIdx >= 0
                     ? `Bước ${group.stepNumber}.${itemIdx + 1}`
                     : `Bước ${group.stepNumber}`;
                 let title = group.label;

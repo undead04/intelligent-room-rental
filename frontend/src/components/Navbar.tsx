@@ -3,10 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useFavorites } from "@/context/FavoritesContext";
 
 export default function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { favorites, isHydrated, openDrawer } = useFavorites();
+  const favoriteCount = isHydrated ? favorites.length : 0;
 
   const navItems = [
     { label: "Trang chủ", href: "/", icon: "home" },
@@ -77,13 +80,30 @@ export default function Navbar() {
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
-          <Link
-            href="/tim-kiem"
-            className="relative flex items-center justify-center w-10 h-10 rounded-full border border-[#E8E4DC] bg-white text-[#3F4944] hover:text-[#0F5F4A] hover:border-[#0F5F4A] hover:bg-[#E6F4EE]/40 transition-all shadow-sm cursor-pointer"
-            title="Tin đăng đã lưu"
+          <button
+            type="button"
+            onClick={openDrawer}
+            className={`relative flex items-center justify-center w-10 h-10 rounded-full border transition-all shadow-sm cursor-pointer ${
+              favoriteCount > 0
+                ? "border-[#0F5F4A]/35 bg-[#E6F4EE]/70 text-[#0F5F4A] hover:bg-[#E6F4EE]"
+                : "border-[#E8E4DC] bg-white text-[#3F4944] hover:text-[#0F5F4A] hover:border-[#0F5F4A] hover:bg-[#E6F4EE]/40"
+            }`}
+            aria-label="Mở danh sách phòng yêu thích"
+            title="Phòng trọ yêu thích"
           >
-            <span className="material-symbols-outlined text-[20px]">bookmark</span>
-          </Link>
+            <span
+              className={`material-symbols-outlined text-[20px] ${
+                favoriteCount > 0 ? "material-symbols-filled" : ""
+              }`}
+            >
+              bookmark
+            </span>
+            {favoriteCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF6B4A] text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-xs border-2 border-white">
+                {favoriteCount > 99 ? "99+" : favoriteCount}
+              </span>
+            )}
+          </button>
 
           <div className="hidden sm:flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-full border border-[#E8E4DC] bg-white hover:bg-[#EEF4F1] hover:border-[#0F5F4A]/40 transition-all cursor-pointer shadow-sm">
             <div className="w-8 h-8 rounded-full overflow-hidden bg-[#E6F4EE] border border-[#0F5F4A]/20 flex items-center justify-center text-[#0F5F4A]">

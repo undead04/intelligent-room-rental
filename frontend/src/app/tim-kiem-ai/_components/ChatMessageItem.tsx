@@ -2,6 +2,7 @@
 
 import { type ReactNode } from "react";
 import AgentTracePanel from "@/app/tim-kiem-ai/_components/AgentTracePanel";
+import RoomSnapshotCard from "@/app/tim-kiem-ai/_components/RoomSnapshotCard";
 import type { ChatMessage } from "@/app/tim-kiem-ai/types";
 import { USER_AVATAR } from "@/app/tim-kiem-ai/_constants/aiWorkspace";
 
@@ -10,6 +11,8 @@ interface ChatMessageItemProps {
   isLatest?: boolean;
   isTyping?: boolean;
   onSelectQuestion?: (question: string) => void;
+  activeSnapshotMessageId?: string | null;
+  onSelectSnapshot?: (messageId: string) => void;
 }
 
 function isSafeHref(url: string): boolean {
@@ -478,6 +481,8 @@ export default function ChatMessageItem({
   isLatest = false,
   isTyping = false,
   onSelectQuestion,
+  activeSnapshotMessageId = null,
+  onSelectSnapshot,
 }: ChatMessageItemProps) {
   void isLatest;
   void isTyping;
@@ -569,11 +574,22 @@ export default function ChatMessageItem({
           </div>
         ) : null}
 
+        {/* Thẻ dữ liệu kết quả phòng đính kèm (kiểu Claude Artifact) để bấm quay lại xem bất cứ lúc nào */}
+        {message.roomSnapshot && !message.isStreaming && (
+          <div className="pt-2.5 border-t border-[#EDF2EE] space-y-2">
+            <RoomSnapshotCard
+              snapshot={message.roomSnapshot}
+              isActive={activeSnapshotMessageId === message.id}
+              onSelect={() => onSelectSnapshot?.(message.id)}
+            />
+          </div>
+        )}
+
         {/* Tóm tắt số lượng & kiểm chứng Grounding */}
-        {(message.summaryCount ||
+        {((message.summaryCount && !message.roomSnapshot) ||
           (message.groundingReport?.is_grounded && !message.isStreaming && message.summaryCount)) ? (
           <div className="pt-2.5 border-t border-[#EDF2EE] flex flex-wrap items-center justify-between gap-2">
-            {message.summaryCount ? (
+            {message.summaryCount && !message.roomSnapshot ? (
               <p className="text-[11.5px] text-[#6F7974] leading-normal">
                 Homigo đã tìm thấy{" "}
                 <span className="font-bold text-[#0F5F4A]">{message.summaryCount} phòng</span>{" "}

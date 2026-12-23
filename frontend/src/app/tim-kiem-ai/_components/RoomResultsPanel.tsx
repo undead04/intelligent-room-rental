@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import RoomResultCard from "@/app/tim-kiem-ai/_components/RoomResultCard";
-import type { RoomItem } from "@/app/tim-kiem-ai/types";
+import type { RoomItem, RoomResultSnapshot } from "@/app/tim-kiem-ai/types";
 
 interface RoomResultsPanelProps {
   rooms: RoomItem[];
@@ -13,6 +13,10 @@ interface RoomResultsPanelProps {
   totalRooms?: number;
   isPaging?: boolean;
   onPageChange?: (page: number) => void;
+  activeSnapshot?: RoomResultSnapshot | null;
+  isViewingOlderSnapshot?: boolean;
+  snapshotCount?: number;
+  onJumpToLatest?: () => void;
 }
 
 function getCompactPageRange(current: number, total: number): Array<number | "..."> {
@@ -43,6 +47,10 @@ export default function RoomResultsPanel({
   totalRooms,
   isPaging = false,
   onPageChange,
+  activeSnapshot = null,
+  isViewingOlderSnapshot = false,
+  snapshotCount = 0,
+  onJumpToLatest,
 }: RoomResultsPanelProps) {
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -85,6 +93,29 @@ export default function RoomResultsPanel({
         </span>
       </div>
 
+      {/* Banner khi đang xem lại dữ liệu đính kèm của một lượt tìm kiếm cũ */}
+      {isViewingOlderSnapshot && activeSnapshot && (
+        <div className="px-3.5 py-2 bg-[#FFF5E6] border-b border-[#FFE0B2] text-[#9A3412] flex items-center justify-between gap-2 text-[11px] shrink-0">
+          <span className="inline-flex items-center gap-1.5 font-semibold min-w-0 truncate">
+            <span className="material-symbols-outlined text-[15px] text-[#D97706] shrink-0">
+              history
+            </span>
+            <span className="truncate">
+              Đang xem dữ liệu đính kèm · Lượt #{activeSnapshot.turnNumber}
+            </span>
+          </span>
+          {onJumpToLatest && (
+            <button
+              type="button"
+              onClick={onJumpToLatest}
+              className="shrink-0 px-2.5 py-1 rounded-full bg-white border border-[#FDBA74] text-[#9A3412] hover:bg-[#9A3412] hover:text-white font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Về mới nhất →
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Sub-bar trạng thái hiển thị khi có kết quả */}
       {rooms.length > 0 && (
         <div className="px-4 py-1.5 bg-[#FAF8F4] border-b border-[#E8E4DC] flex items-center justify-between gap-2 text-[11px] text-[#4A5550] shrink-0">
@@ -92,11 +123,18 @@ export default function RoomResultsPanel({
             Top <strong className="text-[#121E1A]">{processedRooms.length}</strong> /{" "}
             <strong className="text-[#121E1A]">{effectiveTotalRooms}</strong> phòng
           </span>
-          {effectiveTotalPages > 1 && (
-            <span className="text-[#0F5F4A] font-semibold">
-              Trang {currentPage}/{effectiveTotalPages}
-            </span>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {!isViewingOlderSnapshot && activeSnapshot && snapshotCount > 1 && (
+              <span className="text-[#6F7974] font-semibold">
+                Lượt #{activeSnapshot.turnNumber} · Mới nhất
+              </span>
+            )}
+            {effectiveTotalPages > 1 && (
+              <span className="text-[#0F5F4A] font-semibold">
+                Trang {currentPage}/{effectiveTotalPages}
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -141,7 +179,24 @@ export default function RoomResultsPanel({
       )}
 
       {/* Compact Pagination Footer */}
-      {rooms.length > 0 && effectiveTotalPages > 1 && onPageChange && (
+      {rooms.length > 0 && effectiveTotalPages > 1 && isViewingOlderSnapshot && (
+        <div className="px-3.5 py-2 border-t border-[#E8E4DC] bg-[#FAF8F4] shrink-0 flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-[#6F7974] font-medium truncate">
+            Đã lưu Trang <strong className="text-[#121E1A]">{currentPage}</strong>/{effectiveTotalPages}
+            {activeSnapshot ? ` của lượt #${activeSnapshot.turnNumber}` : ""}
+          </span>
+          {onJumpToLatest && (
+            <button
+              type="button"
+              onClick={onJumpToLatest}
+              className="shrink-0 font-bold text-[#0F5F4A] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Về mới nhất →
+            </button>
+          )}
+        </div>
+      )}
+      {rooms.length > 0 && effectiveTotalPages > 1 && !isViewingOlderSnapshot && onPageChange && (
         <div className="px-3.5 py-2 border-t border-[#E8E4DC] bg-white shrink-0 flex items-center justify-between gap-2">
           <span className="text-[11px] text-[#6F7974] font-medium whitespace-nowrap">
             Trang <strong className="text-[#121E1A]">{currentPage}</strong>/{effectiveTotalPages}

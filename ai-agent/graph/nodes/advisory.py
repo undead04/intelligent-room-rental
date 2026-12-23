@@ -141,6 +141,12 @@ def _finish_advisory_step(
     }
     if follow_up_questions is not None:
         out["follow_up_questions"] = follow_up_questions
+    slugs = _resolve_advisory_slugs(state)
+    primary_skill = state.get("matched_skill") or (slugs[0] if slugs else None)
+    if primary_skill:
+        out["matched_skill"] = primary_skill
+    if slugs:
+        out["matched_skills"] = slugs
     return out
 
 
@@ -297,6 +303,7 @@ def _invoke_advisory_with_market_tool(
     query: str,
     evidence: list[str],
     retry_block: str = "",
+    task_context_block: str = "",
 ) -> tuple[str, str]:
     """Cho phép LLM chủ động gọi `get_market_price_stats` khi NLU chưa trích được `location_text`."""
     tool_fallbacks: list[str] = []
@@ -321,7 +328,7 @@ def _invoke_advisory_with_market_tool(
     for m in hist:
         txt = extract_message_text(m)
         lc_msgs.append(HumanMessage(content=txt) if getattr(m, "type", "") == "human" else AIMessage(content=txt))
-    lc_msgs.append(HumanMessage(content=f"<user_message>\n{query}\n</user_message>{retry_block}"))
+    lc_msgs.append(HumanMessage(content=f"{task_context_block}<user_message>\n{query}\n</user_message>{retry_block}"))
 
     bound = model.bind_tools([_scoped_market_tool])
     ai_msg = traced_call(
@@ -445,6 +452,16 @@ def make_advisory_node(deps: Deps):
             else (session.history_as_messages(window=4) if session is not None and hasattr(session, "history_as_messages") else [])
         )
         retry_block = _format_retry_block(state)
+        is_multi_step = bool(state.get("pending_tasks") or state.get("partial_replies"))
+        advisory_task_ctx = (
+            "<task_context>\n"
+            "Bước này chỉ tập trung tư vấn chuyên sâu theo <skill_guide> (và <market_stats> nếu có). "
+            "Các yêu cầu tìm phòng hoặc hỏi chi tiết phòng trong cùng câu do bước riêng của hệ thống xử lý — "
+            "KHÔNG trả lời thay và KHÔNG nói chưa tìm được phòng.\n"
+            "</task_context>\n"
+            if is_multi_step
+            else ""
+        )
         need_auto_market_tool = (
             MARKET_PRICE_SKILL_SLUG in slugs
             and not market_ctx_block
@@ -453,7 +470,15 @@ def make_advisory_node(deps: Deps):
         try:
             if need_auto_market_tool:
                 text, tool_fb = _invoke_advisory_with_market_tool(
-                    deps, trace, model, system, hist, query, evidence, retry_block=retry_block
+                    deps,
+                    trace,
+                    model,
+                    system,
+                    hist,
+                    query,
+                    evidence,
+                    retry_block=retry_block,
+                    task_context_block=advisory_task_ctx,
                 )
                 if tool_fb and not market_fallback:
                     market_fallback = tool_fb
@@ -462,7 +487,7 @@ def make_advisory_node(deps: Deps):
                 for m in hist:
                     role = "human" if getattr(m, "type", "") == "human" else "ai"
                     msgs.append((role, extract_message_text(m)))
-                msgs.append(("human", f"{market_ctx_block}<user_message>\n{query}\n</user_message>{retry_block}"))
+                msgs.append(("human", f"{market_ctx_block}{advisory_task_ctx}<user_message>\n{query}\n</user_message>{retry_block}"))
                 reply = traced_call(
                     trace,
                     lambda: model.invoke(msgs),

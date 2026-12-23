@@ -11,8 +11,17 @@ import {
 } from "@/app/tim-kiem-ai/_constants/aiWorkspace";
 import { agentApi } from "@/lib/api/client";
 import { mergeTraceEvents } from "@/app/tim-kiem-ai/_components/traceUtils";
+import {
+  countSnapshots,
+  createRoomSnapshot,
+  findSnapshotByMessageId,
+  getLatestSnapshotMessageId,
+  sanitizeWorkspaceForStorage,
+  shouldAttachSnapshot,
+} from "@/app/tim-kiem-ai/_components/snapshotUtils";
 
-const STORAGE_KEY = "homigo_ai_workspace_session_v2";
+const STORAGE_KEY = "homigo_ai_workspace_session_v3";
+const LEGACY_SESSION_KEY = "homigo_ai_workspace_session_v2";
 const PAGE_SIZE = 5;
 
 export function useAiChat() {
@@ -25,26 +34,43 @@ export function useAiChat() {
   const [totalPages, setTotalPages] = useState(0);
   const [totalRooms, setTotalRooms] = useState(0);
   const [preferences, setPreferences] = useState<UserPreferenceState | null>(null);
-  const [selectedRoomId, setSelectedRoomId] = useState<string>(DEFAULT_ROOM_ID);
+  const [selectedRoomId, setSelectedRoomIdState] = useState<string>(DEFAULT_ROOM_ID);
+  const [activeSnapshotMessageId, setActiveSnapshotMessageId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
 
-  // Khôi phục trạng thái từ sessionStorage khi mount (chống mất chat khi Back từ trang chi tiết)
+  // Khôi phục trạng thái từ localStorage khi mount (F5 hoặc mở lại tab vẫn giữ lịch sử chat & thẻ đính kèm)
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem(STORAGE_KEY);
+      const saved =
+        localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
+        const restoredMessages: ChatMessage[] =
+          Array.isArray(parsed.messages) && parsed.messages.length > 0
+            ? parsed.messages.map((m: ChatMessage) => ({
+                ...m,
+                isStreaming: undefined,
+                statusText: undefined,
+              }))
+            : INITIAL_MESSAGES;
+        const restoredActiveId: string | null =
+          typeof parsed.activeSnapshotMessageId === "string" &&
+          findSnapshotByMessageId(restoredMessages, parsed.activeSnapshotMessageId)
+            ? parsed.activeSnapshotMessageId
+            : getLatestSnapshotMessageId(restoredMessages);
+
         queueMicrotask(() => {
-          if (parsed.messages && parsed.messages.length > 0) setMessages(parsed.messages);
+          setMessages(restoredMessages);
           if (parsed.rooms && parsed.rooms.length > 0) setRooms(parsed.rooms);
           if (typeof parsed.currentPage === "number" && parsed.currentPage > 0) setCurrentPage(parsed.currentPage);
           if (typeof parsed.totalPages === "number" && parsed.totalPages >= 0) setTotalPages(parsed.totalPages);
           if (typeof parsed.totalRooms === "number" && parsed.totalRooms >= 0) setTotalRooms(parsed.totalRooms);
           if (parsed.preferences) setPreferences(parsed.preferences);
-          if (parsed.selectedRoomId) setSelectedRoomId(parsed.selectedRoomId);
+          if (parsed.selectedRoomId) setSelectedRoomIdState(parsed.selectedRoomId);
           if (parsed.sessionId) setSessionId(parsed.sessionId);
+          if (restoredActiveId) setActiveSnapshotMessageId(restoredActiveId);
         });
       }
     } catch (e) {
@@ -54,30 +80,99 @@ export function useAiChat() {
     }
   }, []);
 
-  // Tự động lưu trạng thái vào sessionStorage mỗi khi có tin nhắn hoặc kết quả phòng mới
+  // Tự động lưu trạng thái vào localStorage mỗi khi có tin nhắn, kết quả phòng hoặc snapshot thay đổi
   useEffect(() => {
     if (!isHydrated) return;
 
     if (messages.length > INITIAL_MESSAGES.length || rooms.length > 0) {
+      const rawPayload = {
+        messages,
+        rooms,
+        currentPage,
+        totalPages,
+        totalRooms,
+        preferences,
+        selectedRoomId,
+        sessionId,
+        activeSnapshotMessageId,
+      };
       try {
-        sessionStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            messages,
-            rooms,
-            currentPage,
-            totalPages,
-            totalRooms,
-            preferences,
-            selectedRoomId,
-            sessionId,
-          })
-        );
+        const sanitized = sanitizeWorkspaceForStorage(rawPayload);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
       } catch (e) {
-        console.warn("Could not persist AI chat session", e);
+        try {
+          const compact = sanitizeWorkspaceForStorage(rawPayload, { stripOldTraces: true });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+        } catch (retryErr) {
+          console.warn("Could not persist AI chat session", retryErr ?? e);
+        }
       }
     }
-  }, [messages, rooms, currentPage, totalPages, totalRooms, preferences, selectedRoomId, sessionId, isHydrated]);
+  }, [
+    messages,
+    rooms,
+    currentPage,
+    totalPages,
+    totalRooms,
+    preferences,
+    selectedRoomId,
+    sessionId,
+    activeSnapshotMessageId,
+    isHydrated,
+  ]);
+
+  const latestSnapshotMessageId = getLatestSnapshotMessageId(messages);
+  const activeSnapshot = findSnapshotByMessageId(messages, activeSnapshotMessageId);
+  const snapshotCount = countSnapshots(messages);
+  const isViewingOlderSnapshot = Boolean(
+    activeSnapshotMessageId &&
+      latestSnapshotMessageId &&
+      activeSnapshotMessageId !== latestSnapshotMessageId,
+  );
+
+  // Chọn phòng đang focus và lưu lại lựa chọn vào snapshot hiện hành
+  const setSelectedRoomId = (roomId: string) => {
+    setSelectedRoomIdState(roomId);
+    if (activeSnapshotMessageId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === activeSnapshotMessageId && m.roomSnapshot
+            ? {
+                ...m,
+                roomSnapshot: {
+                  ...m.roomSnapshot,
+                  selectedRoomId: roomId,
+                },
+              }
+            : m,
+        ),
+      );
+    }
+  };
+
+  // Chuyển sang xem lại dữ liệu đính kèm của một lượt trả lời AI trước đó
+  const selectSnapshot = (messageId: string) => {
+    const snapshot = findSnapshotByMessageId(messages, messageId);
+    if (!snapshot) return;
+    setActiveSnapshotMessageId(messageId);
+    setRooms(snapshot.rooms);
+    setCurrentPage(snapshot.currentPage);
+    setTotalPages(snapshot.totalPages);
+    setTotalRooms(snapshot.totalRooms);
+    setPreferences(snapshot.preferences ?? null);
+    setSelectedRoomIdState(
+      snapshot.selectedRoomId && snapshot.rooms.some((r) => r.id === snapshot.selectedRoomId)
+        ? snapshot.selectedRoomId
+        : snapshot.rooms[0]?.id || DEFAULT_ROOM_ID,
+    );
+  };
+
+  // Quay nhanh về kết quả đính kèm mới nhất
+  const jumpToLatestSnapshot = () => {
+    if (latestSnapshotMessageId) {
+      selectSnapshot(latestSnapshotMessageId);
+    }
+  };
 
   // Xoá lịch sử phiên làm việc hiện tại để bắt đầu hội thoại mới
   const resetConversation = () => {
@@ -85,7 +180,8 @@ export function useAiChat() {
       agentApi.clearSession(sessionId);
     }
     try {
-      sessionStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(LEGACY_SESSION_KEY);
     } catch {}
     setMessages(INITIAL_MESSAGES);
     setRooms([]);
@@ -94,13 +190,14 @@ export function useAiChat() {
     setTotalRooms(0);
     setIsPaging(false);
     setPreferences(null);
-    setSelectedRoomId(DEFAULT_ROOM_ID);
+    setSelectedRoomIdState(DEFAULT_ROOM_ID);
+    setActiveSnapshotMessageId(null);
     setSessionId(null);
   };
 
   // Chuyển trang danh sách phòng theo session đã pre-fetch (tối đa 10 trang)
   const goToPage = async (targetPage: number) => {
-    if (!sessionId || isPaging || isTyping) return;
+    if (!sessionId || isPaging || isTyping || isViewingOlderSnapshot) return;
     if (totalPages > 0 && (targetPage < 1 || targetPage > totalPages)) return;
     if (targetPage === currentPage) return;
 
@@ -108,12 +205,35 @@ export function useAiChat() {
     setConnectionError(null);
     try {
       const pageData = await agentApi.getSessionRooms(sessionId, targetPage, PAGE_SIZE);
-      setRooms(pageData.rooms || []);
+      const nextRooms = pageData.rooms || [];
+      const nextSelectedId = nextRooms.length > 0 ? nextRooms[0].id : DEFAULT_ROOM_ID;
+      setRooms(nextRooms);
       setCurrentPage(pageData.page);
       setTotalPages(pageData.total_pages);
       setTotalRooms(pageData.total_rooms);
-      if (pageData.rooms && pageData.rooms.length > 0) {
-        setSelectedRoomId(pageData.rooms[0].id);
+      if (nextRooms.length > 0) {
+        setSelectedRoomIdState(nextSelectedId);
+      }
+
+      // Đồng bộ trang hiện tại vào snapshot mới nhất để F5 vẫn giữ đúng trang đang xem
+      if (latestSnapshotMessageId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === latestSnapshotMessageId && m.roomSnapshot
+              ? {
+                  ...m,
+                  roomSnapshot: {
+                    ...m.roomSnapshot,
+                    rooms: nextRooms.map((r) => ({ ...r, tags: [...(r.tags || [])] })),
+                    currentPage: pageData.page,
+                    totalPages: pageData.total_pages,
+                    totalRooms: pageData.total_rooms,
+                    selectedRoomId: nextSelectedId || m.roomSnapshot.selectedRoomId,
+                  },
+                }
+              : m,
+          ),
+        );
       }
     } catch (e) {
       console.warn("Could not switch room page", e);
@@ -229,13 +349,17 @@ export function useAiChat() {
         setSessionId(res.session_id);
       }
 
+      let nextSnapshotToAttach: ReturnType<typeof createRoomSnapshot> | undefined;
+
       if (res.rooms && res.rooms.length > 0) {
         const nextPage = res.page && res.page > 0 ? res.page : 1;
+        const nextTotalPages = res.total_pages ?? 1;
+        const nextTotalRooms = res.total_rooms ?? res.rooms.length;
         const pageChanged = nextPage !== currentPage || res.searched === true;
         setRooms(res.rooms);
         setCurrentPage(nextPage);
-        setTotalPages(res.total_pages ?? 1);
-        setTotalRooms(res.total_rooms ?? res.rooms.length);
+        setTotalPages(nextTotalPages);
+        setTotalRooms(nextTotalRooms);
 
         // Tự động focus đúng phòng nếu câu hỏi người dùng chỉ định rõ Top N / phòng số N
         const rankMatch = textToSend.toLowerCase().match(/(?:top|phòng(?:\s*số)?)\s*(\d+)/);
@@ -243,24 +367,52 @@ export function useAiChat() {
         const matchedByRank = requestedRank
           ? res.rooms.find((r) => r.rank === requestedRank)
           : undefined;
+        let resolvedSelectedId = res.rooms[0].id;
         if (matchedByRank) {
-          setSelectedRoomId(matchedByRank.id);
-        } else if (pageChanged) {
-          setSelectedRoomId(res.rooms[0].id);
-        } else {
-          setSelectedRoomId((prev) => (res.rooms.some((r) => r.id === prev) ? prev : res.rooms[0].id));
+          resolvedSelectedId = matchedByRank.id;
+        } else if (!pageChanged && res.rooms.some((r) => r.id === selectedRoomId)) {
+          resolvedSelectedId = selectedRoomId;
+        }
+        setSelectedRoomIdState(resolvedSelectedId);
+
+        const latestSnap = findSnapshotByMessageId(messages, latestSnapshotMessageId);
+        if (
+          shouldAttachSnapshot({
+            incomingRooms: res.rooms,
+            incomingPage: nextPage,
+            searched: res.searched,
+            latestSnapshot: latestSnap,
+          })
+        ) {
+          nextSnapshotToAttach = createRoomSnapshot({
+            messageId: aiMsgId,
+            turnNumber: snapshotCount + 1,
+            rooms: res.rooms,
+            currentPage: nextPage,
+            totalPages: nextTotalPages,
+            totalRooms: nextTotalRooms,
+            preferences: res.current_preferences ?? preferences,
+            userPrompt: textToSend,
+            selectedRoomId: resolvedSelectedId,
+          });
+          setActiveSnapshotMessageId(aiMsgId);
+        } else if (latestSnapshotMessageId) {
+          // Follow-up trả về cùng bộ phòng: đồng bộ con trỏ về snapshot mới nhất nếu người dùng đang xem snapshot cũ
+          setActiveSnapshotMessageId(latestSnapshotMessageId);
         }
       } else if (
         res.grounding_report?.blocked_by_guardrail ||
         /^(?:tìm mới|tim moi|reset|bỏ hết|bo het|xóa hết|xoa het)/i.test(textToSend) ||
         (res.searched === true && res.rooms && res.rooms.length === 0)
       ) {
-        // Chỉ làm trống danh sách phòng khi tìm kiếm thực sự ra 0 kết quả, bị chặn, hoặc người dùng yêu cầu reset
+        // Chỉ làm trống danh sách phòng hiện hành khi tìm kiếm thực sự ra 0 kết quả, bị chặn, hoặc người dùng yêu cầu reset
+        // (các roomSnapshot cũ trong lịch sử tin nhắn vẫn được giữ nguyên để xem lại)
         setRooms([]);
         setCurrentPage(1);
         setTotalPages(0);
         setTotalRooms(0);
-        setSelectedRoomId(DEFAULT_ROOM_ID);
+        setSelectedRoomIdState(DEFAULT_ROOM_ID);
+        setActiveSnapshotMessageId(null);
       }
       // Khi là lượt hỏi Kỹ năng chuyên sâu (Advisory), Hỏi làm rõ, hoặc Followup (searched !== true): giữ nguyên danh sách phòng và bản đồ hiện có
 
@@ -348,6 +500,7 @@ export function useAiChat() {
                     ? res.follow_up_questions
                     : undefined,
                 groundingReport: res.grounding_report || undefined,
+                roomSnapshot: nextSnapshotToAttach,
               }
             : m
         )
@@ -393,6 +546,12 @@ export function useAiChat() {
     preferences,
     selectedRoomId,
     setSelectedRoomId,
+    activeSnapshotMessageId,
+    activeSnapshot,
+    isViewingOlderSnapshot,
+    snapshotCount,
+    selectSnapshot,
+    jumpToLatestSnapshot,
     sessionId,
     connectionError,
     resetConversation,

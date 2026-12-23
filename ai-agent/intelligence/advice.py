@@ -78,6 +78,7 @@ def generate_advice(
     *,
     retry_issues: Optional[Sequence[str]] = None,
     focus_rank: Optional[int] = None,
+    task_context: Optional[str] = None,
 ) -> Optional[Advice]:
     """None khi không có model hoặc lỗi (caller dùng template_reply)."""
     if model is None or not rooms:
@@ -94,6 +95,7 @@ def generate_advice(
             rooms,
             retry_issues=retry_issues,
             focus_rank=focus_rank,
+            task_context=task_context,
         )
         raw = model.with_structured_output(Advice).invoke([
             ("system", sys),
