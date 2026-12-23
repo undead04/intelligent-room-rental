@@ -38,25 +38,34 @@ export default function AiWorkspaceHeader({
             <button
               type="button"
               onClick={onOpenApiKeyModal}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition cursor-pointer shadow-2xs ${
+              className={`group relative inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full border transition-all duration-200 cursor-pointer hover:-translate-y-[0.5px] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${
                 hasApiKey
-                  ? "bg-[#E6F4EE] border-[#0F5F4A]/25 text-[#0F5F4A] hover:bg-[#d8ede4]"
-                  : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100"
+                  ? "bg-gradient-to-b from-[#EBF7F2] to-[#DCF0E8] border-[#0F5F4A]/25 text-[#0F5F4A] shadow-[0_1px_2px_rgba(15,95,74,0.08)] hover:border-[#0F5F4A]/45 hover:shadow-[0_2px_8px_rgba(15,95,74,0.16)] focus-visible:ring-[#0F5F4A]/40"
+                  : "bg-gradient-to-b from-amber-50 to-amber-100/90 border-amber-300/90 text-amber-600 shadow-[0_1px_2px_rgba(217,119,6,0.10)] hover:border-amber-400 hover:shadow-[0_2px_8px_rgba(217,119,6,0.20)] focus-visible:ring-amber-400/50"
               }`}
               title={
                 hasApiKey
-                  ? "Đang dùng Gemini API Key cá nhân (bấm để đổi hoặc xóa)"
+                  ? "Đã gắn Gemini API Key cá nhân (bấm để đổi hoặc xóa)"
                   : apiKeyRequired
-                    ? "Bắt buộc gắn Gemini API Key cá nhân để trò chuyện với AI"
-                    : "Gắn Gemini API Key cá nhân (không lưu trên server)"
+                    ? "Chưa gắn Gemini API Key — bắt buộc gắn để trò chuyện với AI"
+                    : "Chưa gắn Gemini API Key (bấm để gắn, không lưu trên server)"
+              }
+              aria-label={
+                hasApiKey
+                  ? "Đã gắn Gemini API Key cá nhân"
+                  : "Chưa gắn Gemini API Key cá nhân"
               }
             >
-              <span className="material-symbols-outlined text-[14px]">
-                {hasApiKey ? "check_circle" : "key"}
+              <span className="material-symbols-outlined text-[16px] transition-transform duration-200 group-hover:-rotate-12">
+                key
               </span>
-              <span>
-                {hasApiKey ? "Đã gắn Gemini Key" : "Gắn Gemini Key"}
-              </span>
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#FAF8F4] ${
+                  hasApiKey
+                    ? "bg-emerald-500"
+                    : "bg-amber-500 animate-pulse"
+                }`}
+              />
             </button>
           )}
 
