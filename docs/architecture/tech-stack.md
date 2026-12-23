@@ -56,9 +56,10 @@ flowchart TD
   * SQLite (`sessions.db` - lưu vết hội thoại đa phiên)
   * HTTPX (`AsyncClient` có connection pool)
   * Pydantic v2, PyYAML
-* **Khởi tạo LLM & Cấu hình:**
-  * Cấu hình tập trung duy nhất tại `core/config.py` (search limits, bán kính, session limits, temperatures, retry limits, env settings).
+* **Khởi tạo LLM & Cấu hình (Hỗ trợ BYOK Stateless):**
+  * Cấu hình tập trung duy nhất tại `core/config.py` (search limits, bán kính, session limits, temperatures, retry limits, env settings, `REQUIRE_USER_API_KEY`, `GEMINI_MODEL_NAME`, `GEMINI_BASE_URL`).
   * Khởi tạo 1 Cloud LLM duy nhất qua `core/llm.py`: `get_llm()` (mặc định `temperature = 0.3` cho sinh văn bản; riêng NLU/Critic dùng `temperature = 0.0` và nâng `0.3` khi NLU retry).
+  * **Chế độ BYOK (Bring Your Own Key):** Client truyền Gemini API Key cá nhân qua header HTTP `X-Gemini-Api-Key` cho `/api/v1/chat` và `/api/v1/chat/stream`. Backend dùng `ContextVar` cô lập theo từng request (không lưu `sessions.db`, không ghi log/trace qua `redact_sensitive_data`, không cache LLM hoặc `_agent()` khi có user key) và gọi model mặc định `gemini-3.5-flash-lite` qua OpenAI-compatible endpoint của Google Gemini (`https://generativelanguage.googleapis.com/v1beta/openai/`). Khi bật `REQUIRE_USER_API_KEY=true` trên production, thiếu header sẽ trả HTTP `401` (`MISSING_API_KEY`); ở local mặc định `false` vẫn fallback `.env`.
 
 ---
 

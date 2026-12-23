@@ -13,6 +13,7 @@ interface ChatMessageItemProps {
   onSelectQuestion?: (question: string) => void;
   activeSnapshotMessageId?: string | null;
   onSelectSnapshot?: (messageId: string) => void;
+  onOpenApiKeyModal?: () => void;
 }
 
 function isSafeHref(url: string): boolean {
@@ -483,6 +484,7 @@ export default function ChatMessageItem({
   onSelectQuestion,
   activeSnapshotMessageId = null,
   onSelectSnapshot,
+  onOpenApiKeyModal,
 }: ChatMessageItemProps) {
   void isLatest;
   void isTyping;
@@ -528,6 +530,19 @@ export default function ChatMessageItem({
             {message.statusText || "AI đang suy nghĩ và xử lý yêu cầu..."}
           </p>
         ) : null}
+
+        {message.requiresApiKeyAction && onOpenApiKeyModal && !message.isStreaming && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={onOpenApiKeyModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F5F4A] hover:bg-[#0B4A39] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]">key</span>
+              <span>Gắn / Đổi Gemini API Key</span>
+            </button>
+          </div>
+        )}
 
         {/* Tiêu chí đã nhận diện (Bắt buộc & Ưu tiên) */}
         {(message.mandatoryCriteria?.length || message.priorityCriteria?.length) ? (

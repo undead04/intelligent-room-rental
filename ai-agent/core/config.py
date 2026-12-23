@@ -10,8 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from core import paths
 
 # =============================================================================
-# Cấu hình LLM & Vòng gọi Agent (Cloud-Native)
+# Cấu hình LLM & Vòng gọi Agent (Cloud-Native / BYOK)
 # =============================================================================
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 MODEL_CALL_LIMIT = 8
 TOOL_CALL_LIMIT = 20
 LLM_GENERATION_TEMPERATURE = 0.3  # Sinh câu trả lời tự nhiên (decision / advisory / clarification)
@@ -57,6 +59,18 @@ class Settings(BaseModel):
     api_key: str = Field(default="", description="API Key của Cloud LLM (Gemini / OpenAI)")
     model_name: str = Field(default="gpt-4o-mini", description="Tên model Cloud LLM duy nhất sử dụng")
     base_url: Optional[str] = Field(default=None, description="Endpoint URL tùy chỉnh (nếu có)")
+    require_user_api_key: bool = Field(
+        default=False,
+        description="Bắt buộc client gửi Gemini API Key qua header X-Gemini-Api-Key",
+    )
+    gemini_model_name: str = Field(
+        default=DEFAULT_GEMINI_MODEL,
+        description="Model Gemini mặc định cho chế độ BYOK",
+    )
+    gemini_base_url: str = Field(
+        default=DEFAULT_GEMINI_BASE_URL,
+        description="Base URL OpenAI-compatible của Google Gemini",
+    )
     search_room_api_base: str = Field(
         default="http://localhost:8000/api/v1",
         description="URL cơ sở của Backend FastAPI",
@@ -86,10 +100,18 @@ def _parse_cors_origins() -> tuple[str, ...]:
 def get_runtime_settings() -> Settings:
     """Đọc toàn bộ cấu hình hạ tầng từ `.env` / môi trường (không fail khi thiếu API key)."""
     load_dotenv(paths.ENV_PATH, override=False)
+    require_user_key = os.getenv("REQUIRE_USER_API_KEY", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
     return Settings(
         api_key=os.getenv("OPENAI_API_KEY", "").strip(),
         model_name=os.getenv("MODEL_NAME", "").strip() or "gpt-4o-mini",
         base_url=os.getenv("OPENAI_BASE_URL", "").strip() or None,
+        require_user_api_key=require_user_key,
+        gemini_model_name=os.getenv("GEMINI_MODEL_NAME", "").strip() or DEFAULT_GEMINI_MODEL,
+        gemini_base_url=os.getenv("GEMINI_BASE_URL", "").strip() or DEFAULT_GEMINI_BASE_URL,
         search_room_api_base=os.getenv("SEARCH_ROOM_API_BASE", "http://localhost:8000/api/v1").rstrip("/"),
         search_room_timeout=float(os.getenv("SEARCH_ROOM_TIMEOUT", "20.0")),
         llm_timeout=float(os.getenv("LLM_TIMEOUT", "60.0")),

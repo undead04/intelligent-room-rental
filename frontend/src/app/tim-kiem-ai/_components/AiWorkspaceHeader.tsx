@@ -7,6 +7,10 @@ interface AiWorkspaceHeaderProps {
   hasActiveSession?: boolean;
   isTyping?: boolean;
   hasError?: boolean;
+  hasApiKey?: boolean;
+  maskedApiKey?: string;
+  apiKeyRequired?: boolean;
+  onOpenApiKeyModal?: () => void;
 }
 
 export default function AiWorkspaceHeader({
@@ -14,6 +18,10 @@ export default function AiWorkspaceHeader({
   hasActiveSession,
   isTyping = false,
   hasError = false,
+  hasApiKey = false,
+  maskedApiKey = "",
+  apiKeyRequired = false,
+  onOpenApiKeyModal,
 }: AiWorkspaceHeaderProps) {
   return (
     <div className="w-full max-w-[1600px] mx-auto px-4 lg:px-6 pt-2 pb-1 shrink-0">
@@ -24,7 +32,31 @@ export default function AiWorkspaceHeader({
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {onOpenApiKeyModal && (
+            <button
+              type="button"
+              onClick={onOpenApiKeyModal}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition cursor-pointer shadow-2xs ${
+                hasApiKey
+                  ? "bg-[#E6F4EE] border-[#0F5F4A]/25 text-[#0F5F4A] hover:bg-[#d8ede4]"
+                  : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100"
+              }`}
+              title={
+                hasApiKey
+                  ? "Đang dùng Gemini API Key cá nhân (bấm để đổi hoặc xóa)"
+                  : apiKeyRequired
+                    ? "Bắt buộc gắn Gemini API Key cá nhân để trò chuyện với AI"
+                    : "Gắn Gemini API Key cá nhân (không lưu trên server)"
+              }
+            >
+              <span className="material-symbols-outlined text-[14px]">key</span>
+              <span>
+                {hasApiKey ? `Gemini Key · ${maskedApiKey}` : "Gắn Gemini Key"}
+              </span>
+            </button>
+          )}
+
           {hasActiveSession && onResetConversation && (
             <button
               onClick={onResetConversation}

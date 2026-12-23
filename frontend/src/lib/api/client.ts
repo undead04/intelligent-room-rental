@@ -20,7 +20,7 @@ const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replac
 const DEFAULT_AGENT_URL = "http://localhost:8001";
 const AGENT_BASE_URL = (process.env.NEXT_PUBLIC_AI_AGENT_URL || DEFAULT_AGENT_URL).replace(/\/$/, "");
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
@@ -30,6 +30,52 @@ class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+function parseFastApiError(
+  payload: unknown,
+  fallbackMessage: string,
+): { message: string; code?: string } {
+  if (!payload || typeof payload !== "object") {
+    return { message: fallbackMessage };
+  }
+  const obj = payload as {
+    detail?: string | { code?: string; message?: string };
+    message?: string;
+    code?: string;
+  };
+  if (typeof obj.detail === "string" && obj.detail.trim()) {
+    return { message: obj.detail, code: obj.code };
+  }
+  if (obj.detail && typeof obj.detail === "object") {
+    return {
+      message: obj.detail.message || obj.message || fallbackMessage,
+      code: obj.detail.code || obj.code,
+    };
+  }
+  return {
+    message: obj.message || fallbackMessage,
+    code: obj.code,
+  };
+}
+
+function statusFromAgentErrorCode(code?: string): number {
+  if (code === "MISSING_API_KEY" || code === "INVALID_API_KEY") return 401;
+  if (code === "QUOTA_EXCEEDED") return 429;
+  return 500;
+}
+
+export interface AgentRequestOptions {
+  apiKey?: string;
+}
+
+function buildAgentHeaders(base: Record<string, string>, options?: AgentRequestOptions): Record<string, string> {
+  const trimmedKey = options?.apiKey?.trim();
+  if (!trimmedKey) return base;
+  return {
+    ...base,
+    "X-Gemini-Api-Key": trimmedKey,
+  };
 }
 
 function buildQuery<T extends object>(params: T) {
@@ -123,14 +169,12 @@ async function agentRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    const error = (await response.json().catch(() => null)) as {
-      detail?: string;
-      message?: string;
-    } | null;
-    throw new ApiError(
-      error?.detail || error?.message || `AI Agent request failed: ${response.status} ${response.statusText}`,
-      response.status,
+    const errorPayload = await response.json().catch(() => null);
+    const parsed = parseFastApiError(
+      errorPayload,
+      `AI Agent request failed: ${response.status} ${response.statusText}`,
     );
+    throw new ApiError(parsed.message, response.status, parsed.code);
   }
 
   return (await response.json()) as T;
@@ -143,32 +187,38 @@ export interface AgentStreamCallbacks {
 }
 
 export const agentApi = {
-  chat(data: AgentChatRequest) {
+  chat(data: AgentChatRequest, options?: AgentRequestOptions) {
     return agentRequest<AgentResponse>("/api/v1/chat", {
       method: "POST",
+      headers: buildAgentHeaders({}, options),
       body: JSON.stringify(data),
     });
   },
 
-  async chatStream(data: AgentChatRequest, callbacks: AgentStreamCallbacks = {}): Promise<AgentResponse> {
+  async chatStream(
+    data: AgentChatRequest,
+    callbacks: AgentStreamCallbacks = {},
+    options?: AgentRequestOptions,
+  ): Promise<AgentResponse> {
     const response = await fetch(`${AGENT_BASE_URL}/api/v1/chat/stream`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
+      headers: buildAgentHeaders(
+        {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        },
+        options,
+      ),
       body: JSON.stringify(data),
     });
 
     if (!response.ok || !response.body) {
-      const error = (await response.json().catch(() => null)) as {
-        detail?: string;
-        message?: string;
-      } | null;
-      throw new ApiError(
-        error?.detail || error?.message || `AI Agent stream failed: ${response.status} ${response.statusText}`,
-        response.status,
+      const errorPayload = await response.json().catch(() => null);
+      const parsed = parseFastApiError(
+        errorPayload,
+        `AI Agent stream failed: ${response.status} ${response.statusText}`,
       );
+      throw new ApiError(parsed.message, response.status, parsed.code);
     }
 
     const reader = response.body.getReader();
@@ -219,7 +269,12 @@ export const agentApi = {
             finalResponse = parsed as AgentResponse;
             callbacks.onDone?.(finalResponse);
           } else if (eventName === "error" || eventType === "error") {
-            throw new ApiError(parsed.error || "Lỗi trong quá trình stream từ AI Agent", 500);
+            const code = typeof parsed.code === "string" ? parsed.code : undefined;
+            throw new ApiError(
+              parsed.error || "Lỗi trong quá trình stream từ AI Agent",
+              statusFromAgentErrorCode(code),
+              code,
+            );
           }
         } catch (err) {
           if (err instanceof ApiError) throw err;
@@ -234,7 +289,13 @@ export const agentApi = {
   },
 
   health() {
-    return agentRequest<{ status: string; service: string; version: string }>("/api/v1/health");
+    return agentRequest<{
+      status: string;
+      service: string;
+      version: string;
+      require_user_api_key?: boolean;
+      default_model?: string;
+    }>("/api/v1/health");
   },
 
   getSessionRooms(sessionId: string, page: number, pageSize = 5) {

@@ -65,7 +65,7 @@ class Deps:
 
 def default_deps(*, enable_critic: bool = False, sessions: Any = None) -> Deps:
     """Nối tới hệ thống thật. Graph gọi thẳng các HÀM LÕI trong tools.housing_tools (không qua lớp @tool/JSON)."""
-    from core.llm import get_llm
+    from core.llm import get_llm, get_request_api_key
     from core.session_store import SessionStore
     from prompts import BASE_PROMPT, build_advice_prompt, build_decision_prompt
     from safety.grounding import backend_market_fetcher
@@ -75,8 +75,7 @@ def default_deps(*, enable_critic: bool = False, sessions: Any = None) -> Deps:
     decision_prompt = build_decision_prompt()
     advice_prompt = build_advice_prompt()
 
-    @lru_cache(maxsize=1)
-    def _agent() -> Any:
+    def _build_agent() -> Any:
         from langchain.agents import create_agent
         from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
         from tools.registry import DETAIL_TOOLS
@@ -87,6 +86,15 @@ def default_deps(*, enable_critic: bool = False, sessions: Any = None) -> Deps:
             system_prompt=decision_prompt,
             middleware=[ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT), ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT)],
         )
+
+    @lru_cache(maxsize=1)
+    def _cached_default_agent() -> Any:
+        return _build_agent()
+
+    def _agent() -> Any:
+        if get_request_api_key():
+            return _build_agent()
+        return _cached_default_agent()
 
     constrained_val = os.getenv("HOMIGO_CONSTRAINED_GENERATION", "false").strip().lower() in ("1", "true", "yes")
 

@@ -40,4 +40,5 @@ export interface ChatMessage {
   isStreaming?: boolean;
   statusText?: string;
   roomSnapshot?: RoomResultSnapshot;
+  requiresApiKeyAction?: boolean;
 }

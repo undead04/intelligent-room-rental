@@ -38,6 +38,7 @@ _SENSITIVE_KEY_EXACT = frozenset({
     "anthropic_api_key",
     "authorization",
     "x-api-key",
+    "x-gemini-api-key",
     "secret",
     "secret_key",
     "access_token",

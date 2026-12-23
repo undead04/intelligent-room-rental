@@ -7,17 +7,19 @@ import logging
 import uuid
 from typing import Any, Iterator, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from api.sse import stream_graph_events
 from core.config import DEFAULT_PAGE_SIZE, MAX_PAGINATION_PAGES, get_runtime_settings
+from core.llm import is_daily_quota_exhausted, is_invalid_api_key_error
 from core.paths import DEFAULT_DB_PATH
 from core.session_store import PersistentSessionStore
 from domain.schemas import AgentResponse, SessionRoomsPageResponse
 from graph import build_housing_graph, default_deps, run_turn
+from graph.tracing import redact_sensitive_data
 from intelligence.insights import build_decision_insights
 from tools.http import set_client
 
@@ -71,6 +73,27 @@ def prepare_session_with_history(
     return effective_sid, session
 
 
+def _extract_user_api_key(raw_header: Optional[str]) -> Optional[str]:
+    """Trích xuất và làm sạch Gemini API Key từ header request (không lưu trữ)."""
+    if not isinstance(raw_header, str):
+        return None
+    cleaned = raw_header.strip()
+    return cleaned or None
+
+
+def _ensure_api_key_available(user_api_key: Optional[str]) -> None:
+    """Chặn sớm HTTP 401 nếu server bật chế độ bắt buộc BYOK mà thiếu header API Key."""
+    settings = get_runtime_settings()
+    if settings.require_user_api_key and not user_api_key:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "MISSING_API_KEY",
+                "message": "Vui lòng gắn Gemini API Key của bạn để sử dụng AI Agent.",
+            },
+        )
+
+
 class HousingAgentService:
     """Service chính điều phối AI Agent, vận hành 100% trên nền LangGraph State Machine."""
 
@@ -82,6 +105,7 @@ class HousingAgentService:
         user_message: str,
         conversation_history: Optional[list[dict[str, Any]]] = None,
         session_id: Optional[str] = None,
+        api_key: Optional[str] = None,
         **kwargs: Any,
     ) -> AgentResponse:
         """Thực thi trực tiếp qua LangGraph State Machine."""
@@ -90,6 +114,7 @@ class HousingAgentService:
             HOUSING_GRAPH,
             user_message,
             session_id=effective_session_id,
+            api_key=api_key,
         )
 
     def run_stream(
@@ -97,6 +122,7 @@ class HousingAgentService:
         user_message: str,
         conversation_history: Optional[list[dict[str, Any]]] = None,
         session_id: Optional[str] = None,
+        api_key: Optional[str] = None,
         **kwargs: Any,
     ) -> Iterator[str]:
         """Generator phát SSE thời gian thực qua LangGraph State Machine."""
@@ -105,6 +131,7 @@ class HousingAgentService:
             user_message=user_message,
             effective_session_id=effective_session_id,
             graph=HOUSING_GRAPH,
+            api_key=api_key,
         )
 
 
@@ -141,8 +168,15 @@ app.add_middleware(
 
 @app.get("/api/v1/health")
 @app.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "Homigo AI Agent", "version": "2.3.0"}
+def health_check() -> dict[str, Any]:
+    settings = get_runtime_settings()
+    return {
+        "status": "ok",
+        "service": "Homigo AI Agent",
+        "version": "2.3.0",
+        "require_user_api_key": settings.require_user_api_key,
+        "default_model": settings.gemini_model_name,
+    }
 
 
 @app.delete("/api/v1/session/{session_id}")
@@ -179,26 +213,61 @@ def get_session_rooms_page(
 
 @app.post("/api/v1/chat", response_model=AgentResponse)
 @app.post("/chat", response_model=AgentResponse)
-def chat_endpoint(request: ChatRequest) -> AgentResponse:
+def chat_endpoint(
+    request: ChatRequest,
+    x_gemini_api_key: Optional[str] = Header(default=None, alias="X-Gemini-Api-Key"),
+) -> AgentResponse:
+    user_api_key = _extract_user_api_key(x_gemini_api_key)
+    _ensure_api_key_available(user_api_key)
     try:
         return service.run(
             user_message=request.message,
             conversation_history=request.conversation_history,
             session_id=request.session_id,
+            api_key=user_api_key,
         )
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.exception(f"Lỗi khi xử lý hội thoại AI: {e}")
+        err_raw = str(e)
+        safe_err = str(redact_sensitive_data(err_raw))
+        logger.error("Lỗi khi xử lý hội thoại AI: %s", safe_err)
+        err_low = err_raw.lower()
+        if is_invalid_api_key_error(err_raw):
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "INVALID_API_KEY",
+                    "message": "Gemini API Key không hợp lệ hoặc đã bị thu hồi. Vui lòng kiểm tra lại hoặc đổi API Key khác.",
+                },
+            )
+        if is_daily_quota_exhausted(err_raw) or any(
+            t in err_low for t in ("429", "quota", "rate limit")
+        ):
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "code": "QUOTA_EXCEEDED",
+                    "message": "Gemini API Key hiện tại đã hết hạn mức (Quota Exceeded / 429). Vui lòng đợi một lát hoặc đổi sang API Key khác.",
+                },
+            )
         raise HTTPException(status_code=500, detail="Lỗi máy chủ khi xử lý yêu cầu tìm phòng.")
 
 
 @app.post("/api/v1/chat/stream")
 @app.post("/chat/stream")
-def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
+def chat_stream_endpoint(
+    request: ChatRequest,
+    x_gemini_api_key: Optional[str] = Header(default=None, alias="X-Gemini-Api-Key"),
+) -> StreamingResponse:
+    user_api_key = _extract_user_api_key(x_gemini_api_key)
+    _ensure_api_key_available(user_api_key)
     return StreamingResponse(
         service.run_stream(
             user_message=request.message,
             conversation_history=request.conversation_history,
             session_id=request.session_id,
+            api_key=user_api_key,
         ),
         media_type="text/event-stream",
         headers={

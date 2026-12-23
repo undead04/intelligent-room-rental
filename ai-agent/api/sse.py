@@ -7,8 +7,14 @@ import logging
 import time
 from typing import Any, Iterator, Optional
 
+from core.llm import (
+    bind_request_api_key,
+    is_daily_quota_exhausted,
+    is_invalid_api_key_error,
+    reset_request_api_key,
+)
 from domain.schemas import AgentResponse
-from graph.tracing import TraceStore, bind_trace_store, reset_trace_store
+from graph.tracing import TraceStore, bind_trace_store, redact_sensitive_data, reset_trace_store
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +116,9 @@ def stream_graph_events(
     effective_session_id: str,
     graph: Any = None,
     trace_store: Optional[TraceStore] = None,
+    api_key: Optional[str] = None,
 ) -> Iterator[str]:
-    """Generator phát SSE thời gian thực qua LangGraph State Machine (đọc trace cô lập từ TraceStore)."""
+    """Generator phát SSE thời gian thực qua LangGraph State Machine (đọc trace và API key cô lập qua ContextVar)."""
     state: dict[str, Any] = {
         "user_message": user_message,
         "session_id": effective_session_id,
@@ -133,11 +140,13 @@ def stream_graph_events(
             # Gắn & giải phóng ContextVar bọc quanh từng bước next() (trước yield)
             # để tránh Starlette iterate_in_threadpool đổi Context giữa các lần resume generator.
             store_tok = bind_trace_store(effective_trace_store)
+            key_tok = bind_request_api_key(api_key)
             try:
                 chunk = next(stream_iter)
             except StopIteration:
                 break
             finally:
+                reset_request_api_key(key_tok)
                 reset_trace_store(store_tok)
 
             if not isinstance(chunk, dict):
@@ -178,16 +187,26 @@ def stream_graph_events(
             }
             yield f"event: complete\ndata: {json.dumps(complete_payload, ensure_ascii=False)}\n\n"
     except Exception as exc:
-        logger.exception("Lỗi khi stream SSE events qua LangGraph")
         err_raw = str(exc)
+        safe_err = str(redact_sensitive_data(err_raw))
+        logger.error("Lỗi khi stream SSE events qua LangGraph: %s", safe_err)
         err_low = err_raw.lower()
-        if any(t in err_low for t in ("429", "resource_exhausted", "quota", "rate limit", "generaterequestsperday")):
+        if is_invalid_api_key_error(err_raw):
+            error_code = "INVALID_API_KEY"
             error_message = (
-                "Hạn mức sử dụng AI đã hết (Quota Exceeded / 429). "
-                "API Key Google Gemini hiện tại đã vượt quá giới hạn 500 lượt gọi/ngày trên gói Free Tier. "
-                "Vui lòng cập nhật OPENAI_API_KEY mới trong file ai-agent/.env để tiếp tục."
+                "Gemini API Key không hợp lệ hoặc đã bị thu hồi. "
+                "Vui lòng kiểm tra lại hoặc đổi API Key khác."
+            )
+        elif is_daily_quota_exhausted(err_raw) or any(
+            t in err_low for t in ("429", "quota", "rate limit")
+        ):
+            error_code = "QUOTA_EXCEEDED"
+            error_message = (
+                "Gemini API Key hiện tại đã hết hạn mức (Quota Exceeded / 429). "
+                "Vui lòng đợi một lát hoặc đổi sang API Key khác."
             )
         else:
-            error_message = f"Lỗi xử lý luồng AI: {err_raw}"
-        err_event = {"type": "error", "error": error_message}
+            error_code = "INTERNAL_ERROR"
+            error_message = f"Lỗi xử lý luồng AI: {safe_err}"
+        err_event = {"type": "error", "code": error_code, "error": error_message}
         yield f"event: error\ndata: {json.dumps(err_event, ensure_ascii=False)}\n\n"

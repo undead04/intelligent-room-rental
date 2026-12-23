@@ -1,15 +1,20 @@
 "use client";
 
+import { useRef } from "react";
 import SiteLayout from "@/components/SiteLayout";
 import AgentInsightPanel from "@/app/tim-kiem-ai/_components/AgentInsightPanel";
 import AiChatPanel from "@/app/tim-kiem-ai/_components/AiChatPanel";
 import AiWorkspaceHeader from "@/app/tim-kiem-ai/_components/AiWorkspaceHeader";
+import GeminiKeyModal from "@/app/tim-kiem-ai/_components/GeminiKeyModal";
 import RoomMapPanel from "@/app/tim-kiem-ai/_components/RoomMapPanel";
 import RoomResultsPanel from "@/app/tim-kiem-ai/_components/RoomResultsPanel";
 import { useAiChat } from "@/app/tim-kiem-ai/_hooks/useAiChat";
+import { useGeminiApiKey } from "@/app/tim-kiem-ai/_hooks/useGeminiApiKey";
 import BackendConnectionError from "@/components/BackendConnectionError";
 
 export default function AIChatWorkspacePage() {
+  const pendingPromptRef = useRef<string | null>(null);
+  const geminiKey = useGeminiApiKey();
 
   const {
     messages,
@@ -33,11 +38,36 @@ export default function AIChatWorkspacePage() {
     selectSnapshot,
     jumpToLatestSnapshot,
     connectionError,
+    apiKeyError,
+    clearApiKeyError,
     resetConversation,
     hasActiveSession,
-  } = useAiChat();
+  } = useAiChat({
+    apiKey: geminiKey.apiKey,
+    serverRequiresKey: geminiKey.serverRequiresKey,
+    onRequireApiKey: (pendingPrompt) => {
+      pendingPromptRef.current = pendingPrompt;
+      geminiKey.openModal(
+        "Gắn Gemini API Key để tự động gửi câu hỏi vừa nhập. Key chỉ lưu trên trình duyệt của bạn.",
+      );
+    },
+  });
 
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId) || rooms[0] || null;
+
+  const handleCloseKeyModal = () => {
+    geminiKey.closeModal();
+  };
+
+  const handleKeyActivated = (savedKey: string) => {
+    clearApiKeyError();
+    const pending = pendingPromptRef.current;
+    pendingPromptRef.current = null;
+    if (pending) {
+      setInputValue("");
+      void sendMessage(undefined, pending, savedKey);
+    }
+  };
 
   return (
     <SiteLayout
@@ -50,12 +80,32 @@ export default function AIChatWorkspacePage() {
         hasActiveSession={hasActiveSession}
         isTyping={isTyping}
         hasError={Boolean(connectionError)}
+        hasApiKey={geminiKey.hasApiKey}
+        maskedApiKey={geminiKey.maskedApiKey}
+        apiKeyRequired={geminiKey.serverRequiresKey}
+        onOpenApiKeyModal={() => geminiKey.openModal()}
       />
-
 
       {/* MAIN WORKSPACE LAYOUT (Viewport Fit: No whole-page scroll on desktop) */}
       <main className="flex-1 min-h-0 px-3 sm:px-4 lg:px-6 pb-3 pt-1 max-w-[1600px] w-full mx-auto flex flex-col overflow-y-auto lg:overflow-hidden">
-        {connectionError && (
+        {apiKeyError && (
+          <div className="mb-2 shrink-0 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="material-symbols-outlined text-[18px] text-[#D97706] shrink-0">
+                key
+              </span>
+              <span className="font-medium truncate">{apiKeyError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => geminiKey.openModal()}
+              className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0F5F4A] hover:bg-[#0B4A39] text-white text-xs font-bold transition cursor-pointer"
+            >
+              <span>Gắn / Đổi API Key</span>
+            </button>
+          </div>
+        )}
+        {connectionError && !apiKeyError && (
           <BackendConnectionError
             message={connectionError}
             variant="banner"
@@ -75,6 +125,9 @@ export default function AIChatWorkspacePage() {
             onSubmit={sendMessage}
             activeSnapshotMessageId={activeSnapshotMessageId}
             onSelectSnapshot={selectSnapshot}
+            hasApiKey={geminiKey.hasApiKey}
+            apiKeyRequired={geminiKey.serverRequiresKey}
+            onOpenApiKeyModal={() => geminiKey.openModal()}
             onSelectQuestion={(question) => {
               if (question.includes("Tùy chỉnh tiêu chí") || question.startsWith("✏️")) {
                 setInputValue("Tôi muốn điều chỉnh: ");
@@ -130,6 +183,19 @@ export default function AIChatWorkspacePage() {
           </section>
         </div>
       </main>
+
+      <GeminiKeyModal
+        isOpen={geminiKey.isModalOpen}
+        currentApiKey={geminiKey.apiKey}
+        currentStorageMode={geminiKey.storageMode}
+        activeModelName={geminiKey.activeModelName}
+        notice={geminiKey.modalNotice}
+        onClose={handleCloseKeyModal}
+        onVerifyAndSave={geminiKey.verifyAndSaveKey}
+        onSaveWithoutVerify={geminiKey.saveKeyWithoutVerify}
+        onClearKey={geminiKey.clearKey}
+        onActivated={handleKeyActivated}
+      />
     </SiteLayout>
   );
 }

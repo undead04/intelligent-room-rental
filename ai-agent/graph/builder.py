@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 from langgraph.graph import END, START, StateGraph
 
+from core.llm import bind_request_api_key, reset_request_api_key
 from domain.schemas import AgentResponse
 from graph.deps import Deps
 from graph.nodes.advisory import make_advisory_node
@@ -75,8 +76,9 @@ def run_turn(
     *,
     case_id: Optional[str] = None,
     trace_store: Optional[TraceStore] = None,
+    api_key: Optional[str] = None,
 ) -> AgentResponse:
-    """Một lượt hội thoại -> AgentResponse (trace cô lập ngoài State, gắn run_id/seq/versions/case_id)."""
+    """Một lượt hội thoại -> AgentResponse (trace cô lập ngoài State, API key cô lập theo request qua ContextVar)."""
     state: dict[str, Any] = {"user_message": user_message}
     if session_id:
         state["session_id"] = session_id
@@ -91,9 +93,11 @@ def run_turn(
     )
     case_tok = bind_case_id(eff_case) if eff_case is not None else None
     store_tok = bind_trace_store(effective_store)
+    key_tok = bind_request_api_key(api_key)
     try:
         return graph.invoke(state, config=run_config)["final_response"]
     finally:
+        reset_request_api_key(key_tok)
         reset_trace_store(store_tok)
         if case_tok is not None:
             reset_case_id(case_tok)

@@ -14,6 +14,9 @@ interface AiChatPanelProps {
   onSelectQuestion?: (question: string) => void;
   activeSnapshotMessageId?: string | null;
   onSelectSnapshot?: (messageId: string) => void;
+  hasApiKey?: boolean;
+  apiKeyRequired?: boolean;
+  onOpenApiKeyModal?: () => void;
 }
 
 const MAX_TEXTAREA_HEIGHT = 132;
@@ -27,6 +30,9 @@ export default function AiChatPanel({
   onSelectQuestion,
   activeSnapshotMessageId = null,
   onSelectSnapshot,
+  hasApiKey = false,
+  apiKeyRequired = false,
+  onOpenApiKeyModal,
 }: AiChatPanelProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -86,6 +92,7 @@ export default function AiChatPanel({
               onSelectQuestion={onSelectQuestion}
               activeSnapshotMessageId={activeSnapshotMessageId}
               onSelectSnapshot={onSelectSnapshot}
+              onOpenApiKeyModal={onOpenApiKeyModal}
             />
           );
         })}
@@ -135,6 +142,29 @@ export default function AiChatPanel({
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Inline API Key prompt banner when user hasn't configured a key */}
+      {!hasApiKey && onOpenApiKeyModal && (
+        <div className="px-3 py-2 border-t border-amber-200/80 bg-amber-50/90 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 text-[11.5px] text-amber-900">
+            <span className="material-symbols-outlined text-[16px] text-[#D97706] shrink-0">
+              key
+            </span>
+            <span className="truncate">
+              {apiKeyRequired
+                ? "Gắn Gemini API Key để bắt đầu chat (không lưu trên server)."
+                : "Dùng Gemini API Key riêng (không lưu trên server)."}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenApiKeyModal}
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E88C38] hover:bg-[#d67a27] text-white text-[11px] font-bold transition cursor-pointer shadow-2xs"
+          >
+            <span>Gắn Key (30s)</span>
+          </button>
+        </div>
+      )}
 
       {/* Chat Input Footer */}
       <form

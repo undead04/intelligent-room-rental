@@ -9,7 +9,7 @@ import {
   CANONICAL_AMENITIES_MAP,
   CANONICAL_ROOM_TYPES_MAP,
 } from "@/app/tim-kiem-ai/_constants/aiWorkspace";
-import { agentApi } from "@/lib/api/client";
+import { ApiError, agentApi } from "@/lib/api/client";
 import { mergeTraceEvents } from "@/app/tim-kiem-ai/_components/traceUtils";
 import {
   countSnapshots,
@@ -24,7 +24,20 @@ const STORAGE_KEY = "homigo_ai_workspace_session_v3";
 const LEGACY_SESSION_KEY = "homigo_ai_workspace_session_v2";
 const PAGE_SIZE = 5;
 
-export function useAiChat() {
+export interface UseAiChatOptions {
+  apiKey?: string;
+  serverRequiresKey?: boolean;
+  onRequireApiKey?: (pendingPrompt: string) => void;
+}
+
+const API_KEY_ERROR_CODES = new Set([
+  "MISSING_API_KEY",
+  "INVALID_API_KEY",
+  "QUOTA_EXCEEDED",
+]);
+
+export function useAiChat(options: UseAiChatOptions = {}) {
+  const { apiKey, serverRequiresKey = false, onRequireApiKey } = options;
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [inputValue, setInputValue] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -38,6 +51,7 @@ export function useAiChat() {
   const [activeSnapshotMessageId, setActiveSnapshotMessageId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
 
   // Khôi phục trạng thái từ localStorage khi mount (F5 hoặc mở lại tab vẫn giữ lịch sử chat & thẻ đính kèm)
@@ -193,6 +207,8 @@ export function useAiChat() {
     setSelectedRoomIdState(DEFAULT_ROOM_ID);
     setActiveSnapshotMessageId(null);
     setSessionId(null);
+    setApiKeyError(null);
+    setConnectionError(null);
   };
 
   // Chuyển trang danh sách phòng theo session đã pre-fetch (tối đa 10 trang)
@@ -243,10 +259,24 @@ export function useAiChat() {
     }
   };
 
-  const sendMessage = async (event?: React.FormEvent, customText?: string) => {
+  const sendMessage = async (
+    event?: React.FormEvent,
+    customText?: string,
+    overrideApiKey?: string,
+  ) => {
     event?.preventDefault();
     const textToSend = (customText || inputValue).trim();
     if (!textToSend || isTyping) return;
+
+    const effectiveApiKey = (overrideApiKey ?? apiKey ?? "").trim();
+    if (serverRequiresKey && !effectiveApiKey) {
+      if (onRequireApiKey) {
+        onRequireApiKey(textToSend);
+        return;
+      }
+      setApiKeyError("Vui lòng gắn Gemini API Key của bạn để bắt đầu trò chuyện với AI Agent.");
+      return;
+    }
 
     if (!customText) {
       setInputValue("");
@@ -280,6 +310,7 @@ export function useAiChat() {
     setMessages((prev) => [...prev, userMessage, placeholderAiMessage]);
     setIsTyping(true);
     setConnectionError(null);
+    setApiKeyError(null);
 
     try {
       const res = await agentApi.chatStream(
@@ -342,7 +373,8 @@ export function useAiChat() {
               )
             );
           },
-        }
+        },
+        effectiveApiKey ? { apiKey: effectiveApiKey } : undefined,
       );
 
       if (res.session_id) {
@@ -507,11 +539,42 @@ export function useAiChat() {
       );
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : "Lỗi kết nối tới AI Agent";
-      setConnectionError(errorMsg);
-      const isQuotaError = /429|quota|resource_exhausted|rate limit|hạn mức|exceeded/i.test(errorMsg);
-      const displayText = isQuotaError
-        ? `⚠️ **Hạn mức sử dụng AI tạm thời bị gián đoạn (Quota Exceeded / 429)**\n\n${errorMsg}\n\n💡 **Cách khắc phục:**\n1. Tạo API Key mới tại [Google AI Studio](https://aistudio.google.com/).\n2. Mở file \`ai-agent/.env\`, cập nhật giá trị \`OPENAI_API_KEY\` bằng key mới.\n3. Khởi động lại dịch vụ AI Agent để tiếp tục sử dụng.`
-        : `⚠️ Không thể kết nối tới máy chủ AI Agent (Port 8001): ${errorMsg}.\n\nNếu đang phát triển cục bộ, bạn hãy kiểm tra microservice AI bằng lệnh:\n\`python ai-agent/main.py\``;
+      const apiErr = err instanceof ApiError ? err : null;
+      const errCode = apiErr?.code;
+      const isMissingKey = errCode === "MISSING_API_KEY";
+      const isInvalidKey =
+        errCode === "INVALID_API_KEY" ||
+        (apiErr && (apiErr.status === 401 || apiErr.status === 403));
+      const isQuotaError =
+        errCode === "QUOTA_EXCEEDED" ||
+        apiErr?.status === 429 ||
+        /429|quota|resource_exhausted|rate limit|hạn mức|exceeded/i.test(errorMsg);
+      const isApiKeyIssue = Boolean(
+        (errCode && API_KEY_ERROR_CODES.has(errCode)) || isMissingKey || isInvalidKey || isQuotaError,
+      );
+
+      let displayText: string;
+      if (isMissingKey) {
+        setApiKeyError(errorMsg);
+        setConnectionError(null);
+        displayText =
+          "🔑 **Bạn chưa gắn Gemini API Key**\n\nHomigo không sử dụng API Key chung trên máy chủ. Hãy gắn Gemini API Key miễn phí của bạn (chỉ lưu trên trình duyệt, không lưu trên server) để bắt đầu trò chuyện.";
+      } else if (isInvalidKey) {
+        setApiKeyError(errorMsg);
+        setConnectionError(null);
+        displayText =
+          "🔑 **Gemini API Key không hợp lệ hoặc đã bị thu hồi**\n\nVui lòng kiểm tra lại key hoặc tạo một API Key mới trên [Google AI Studio](https://aistudio.google.com/apikey).";
+      } else if (isQuotaError) {
+        setApiKeyError(errorMsg);
+        setConnectionError(null);
+        displayText =
+          `⚠️ **Gemini API Key tạm thời hết hạn mức (Quota Exceeded / 429)**\n\n${errorMsg}\n\nBạn có thể đợi một lát rồi thử lại hoặc đổi sang một Gemini API Key khác.`;
+      } else {
+        setConnectionError(errorMsg);
+        setApiKeyError(null);
+        displayText =
+          `⚠️ Không thể kết nối tới máy chủ AI Agent: ${errorMsg}.\n\nNếu đang phát triển cục bộ, bạn hãy kiểm tra microservice AI bằng lệnh:\n\`python ai-agent/main.py\``;
+      }
 
       setMessages((prev) =>
         prev.map((m) =>
@@ -521,7 +584,8 @@ export function useAiChat() {
                 isStreaming: false,
                 statusText: undefined,
                 text: displayText,
-                followUpQuestions: isQuotaError ? ["Thử gửi lại sau khi cập nhật key"] : ["Thử gửi lại yêu cầu"],
+                requiresApiKeyAction: isApiKeyIssue,
+                followUpQuestions: isApiKeyIssue ? undefined : ["Thử gửi lại yêu cầu"],
               }
             : m
         )
@@ -554,6 +618,8 @@ export function useAiChat() {
     jumpToLatestSnapshot,
     sessionId,
     connectionError,
+    apiKeyError,
+    clearApiKeyError: () => setApiKeyError(null),
     resetConversation,
     hasActiveSession: messages.length > INITIAL_MESSAGES.length || rooms.length > 0,
   };
