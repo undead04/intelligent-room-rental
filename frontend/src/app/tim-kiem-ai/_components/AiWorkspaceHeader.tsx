@@ -23,6 +23,7 @@ export default function AiWorkspaceHeader({
   apiKeyRequired = false,
   onOpenApiKeyModal,
 }: AiWorkspaceHeaderProps) {
+  void maskedApiKey;
   return (
     <div className="w-full max-w-[1600px] mx-auto px-4 lg:px-6 pt-2 pb-1 shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DC] pb-2">
@@ -50,9 +51,11 @@ export default function AiWorkspaceHeader({
                     : "Gắn Gemini API Key cá nhân (không lưu trên server)"
               }
             >
-              <span className="material-symbols-outlined text-[14px]">key</span>
+              <span className="material-symbols-outlined text-[14px]">
+                {hasApiKey ? "check_circle" : "key"}
+              </span>
               <span>
-                {hasApiKey ? `Gemini Key · ${maskedApiKey}` : "Gắn Gemini Key"}
+                {hasApiKey ? "Đã gắn Gemini Key" : "Gắn Gemini Key"}
               </span>
             </button>
           )}

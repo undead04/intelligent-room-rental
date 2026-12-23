@@ -6,7 +6,6 @@ import {
   GOOGLE_AI_STUDIO_KEY_URL,
   type GeminiKeyStorageMode,
   type KeyValidationResult,
-  maskGeminiApiKey,
   normalizeGeminiApiKey,
 } from "@/lib/storage/geminiKey";
 
@@ -46,7 +45,7 @@ function GeminiKeyModalBody({
   onClearKey,
   onActivated,
 }: GeminiKeyModalBodyProps) {
-  const [keyInput, setKeyInput] = useState(currentApiKey);
+  const [keyInput, setKeyInput] = useState("");
   const [storageMode, setStorageMode] = useState<GeminiKeyStorageMode>(currentStorageMode);
   const [showKey, setShowKey] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -203,8 +202,9 @@ function GeminiKeyModalBody({
                 Gemini API Key
               </label>
               {hasExistingKey && (
-                <span className="text-[11px] font-semibold text-[#0F5F4A] bg-[#E6F4EE] px-2 py-0.5 rounded-full">
-                  Đang dùng: {maskGeminiApiKey(currentApiKey)}
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0F5F4A] bg-[#E6F4EE] px-2 py-0.5 rounded-full">
+                  <span className="material-symbols-outlined text-[13px]">check_circle</span>
+                  <span>Đã kích hoạt</span>
                 </span>
               )}
             </div>
@@ -218,7 +218,11 @@ function GeminiKeyModalBody({
                   if (errorResult) setErrorResult(null);
                   if (successMessage) setSuccessMessage(null);
                 }}
-                placeholder="Dán Gemini API Key của bạn vào đây..."
+                placeholder={
+                  hasExistingKey
+                    ? "Đã lưu key — dán key mới vào đây nếu muốn thay đổi..."
+                    : "Dán Gemini API Key của bạn vào đây..."
+                }
                 autoComplete="off"
                 spellCheck={false}
                 className="w-full rounded-xl border border-[#D8E4DF] bg-[#FAF8F4] pl-3.5 pr-10 py-2.5 text-sm font-mono text-[#121E1A] placeholder-[#6F7974] focus:bg-white focus:border-[#0F5F4A] focus:outline-none focus:ring-2 focus:ring-[#0F5F4A]/15 transition"

@@ -137,7 +137,8 @@ def ensure_providers(az: str, providers: list[str]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Deploy Homigo backend + ai-agent lên Azure Container Apps.")
     parser.add_argument("--resource-group", default="homigo-rg")
-    parser.add_argument("--location", default="eastasia")
+    # Không dùng eastasia (Hong Kong) vì Google Gemini API chặn geo-location gây lỗi 400 FAILED_PRECONDITION.
+    parser.add_argument("--location", default="malaysiawest")
     parser.add_argument("--env-name", default="homigo-env")
     parser.add_argument("--app-name", default="homigo-api")
     parser.add_argument("--acr-name", default="", help="Tên ACR duy nhất toàn cầu (chữ thường, không gạch nối).")
