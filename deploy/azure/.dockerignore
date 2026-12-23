@@ -1,0 +1,21 @@
+# Tuyệt đối không đưa file bí mật, dữ liệu local, venv hoặc test vào image
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+**/.pytest_cache
+backend/tests
+ai-agent/tests
+ai-agent/eval
+ai-agent/eval_results
+ai-agent/traces
+.git
+.gitignore

@@ -1,0 +1,45 @@
+name: Build & Push Azure Container Image
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare clean Docker build context (0 secrets, 0 local DB)
+        run: |
+          mkdir -p /tmp/build-ctx
+          cp deploy/azure/Dockerfile /tmp/build-ctx/Dockerfile
+          cp deploy/azure/nginx.conf /tmp/build-ctx/nginx.conf
+          cp deploy/azure/start.sh /tmp/build-ctx/start.sh
+          cp deploy/azure/.dockerignore /tmp/build-ctx/.dockerignore
+          sed -i 's/\r$//' /tmp/build-ctx/start.sh
+          cp -r backend /tmp/build-ctx/backend
+          cp -r ai-agent /tmp/build-ctx/ai-agent
+          rm -rf /tmp/build-ctx/backend/tests /tmp/build-ctx/backend/data \
+                 /tmp/build-ctx/ai-agent/tests /tmp/build-ctx/ai-agent/eval \
+                 /tmp/build-ctx/ai-agent/eval_results /tmp/build-ctx/ai-agent/traces \
+                 /tmp/build-ctx/ai-agent/data
+          find /tmp/build-ctx -name ".env" -o -name "*.db" -o -name "*.sqlite*" | xargs -r rm -f
+          echo "Build context files:"
+          find /tmp/build-ctx -type f | wc -l
+
+      - name: Login to Azure Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: homigoacrdb1a1978.azurecr.io
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build and push linux/amd64 image
+        run: |
+          docker build --platform linux/amd64 \
+            -t homigoacrdb1a1978.azurecr.io/homigo-api:latest \
+            /tmp/build-ctx
+          docker push homigoacrdb1a1978.azurecr.io/homigo-api:latest
