@@ -72,7 +72,7 @@ export default function AIChatWorkspacePage() {
   return (
     <SiteLayout
       hideFooter
-      className="bg-[#FAF8F4] text-[#121E1A] font-sans antialiased h-screen flex flex-col overflow-hidden"
+      className="bg-[#FAF8F4] text-[#121E1A] antialiased h-screen flex flex-col overflow-hidden"
     >
       {/* BREADCRUMB & CONTEXT HEADER */}
       <AiWorkspaceHeader
@@ -189,6 +189,7 @@ export default function AIChatWorkspacePage() {
         currentApiKey={geminiKey.apiKey}
         currentStorageMode={geminiKey.storageMode}
         activeModelName={geminiKey.activeModelName}
+        apiKeyRequired={geminiKey.serverRequiresKey}
         notice={geminiKey.modalNotice}
         onClose={handleCloseKeyModal}
         onVerifyAndSave={geminiKey.verifyAndSaveKey}

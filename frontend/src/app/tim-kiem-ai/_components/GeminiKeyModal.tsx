@@ -14,6 +14,7 @@ interface GeminiKeyModalProps {
   currentApiKey: string;
   currentStorageMode: GeminiKeyStorageMode;
   activeModelName?: string;
+  apiKeyRequired?: boolean;
   notice?: string | null;
   onClose: () => void;
   onVerifyAndSave: (rawKey: string, mode: GeminiKeyStorageMode) => Promise<KeyValidationResult>;
@@ -26,6 +27,7 @@ interface GeminiKeyModalBodyProps {
   currentApiKey: string;
   currentStorageMode: GeminiKeyStorageMode;
   activeModelName: string;
+  apiKeyRequired: boolean;
   notice?: string | null;
   onClose: () => void;
   onVerifyAndSave: (rawKey: string, mode: GeminiKeyStorageMode) => Promise<KeyValidationResult>;
@@ -38,6 +40,7 @@ function GeminiKeyModalBody({
   currentApiKey,
   currentStorageMode,
   activeModelName,
+  apiKeyRequired,
   notice,
   onClose,
   onVerifyAndSave,
@@ -112,7 +115,11 @@ function GeminiKeyModalBody({
     setKeyInput("");
     setStorageMode("session");
     setErrorResult(null);
-    setSuccessMessage("Đã xóa hoàn toàn API Key khỏi trình duyệt.");
+    setSuccessMessage(
+      !apiKeyRequired
+        ? "Đã xóa API Key cá nhân. Hệ thống sẽ quay lại dùng API Key mặc định."
+        : "Đã xóa hoàn toàn API Key khỏi trình duyệt.",
+    );
   };
 
   return (
@@ -168,6 +175,17 @@ function GeminiKeyModalBody({
                 info
               </span>
               <span>{notice}</span>
+            </div>
+          )}
+
+          {!notice && !apiKeyRequired && !hasExistingKey && (
+            <div className="rounded-xl border border-[#0F5F4A]/20 bg-[#E6F4EE]/60 px-3.5 py-2.5 text-xs text-[#0F5F4A] flex items-start gap-2">
+              <span className="material-symbols-outlined text-[16px] text-[#0F5F4A] shrink-0 mt-0.5">
+                check_circle
+              </span>
+              <span>
+                Hệ thống đang dùng sẵn API Key mặc định — bạn có thể chat ngay mà không cần nhập key. Chỉ cần gắn Gemini API Key cá nhân bên dưới nếu muốn dùng hạn mức riêng.
+              </span>
             </div>
           )}
 
@@ -391,6 +409,7 @@ export default function GeminiKeyModal({
   currentApiKey,
   currentStorageMode,
   activeModelName = DEFAULT_GEMINI_MODEL,
+  apiKeyRequired = false,
   notice,
   onClose,
   onVerifyAndSave,
@@ -406,6 +425,7 @@ export default function GeminiKeyModal({
       currentApiKey={currentApiKey}
       currentStorageMode={currentStorageMode}
       activeModelName={activeModelName}
+      apiKeyRequired={apiKeyRequired}
       notice={notice}
       onClose={onClose}
       onVerifyAndSave={onVerifyAndSave}

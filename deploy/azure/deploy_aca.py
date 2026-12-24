@@ -179,6 +179,11 @@ def main() -> int:
             print("[ERROR] Thiếu biến môi trường HOMIGO_DATABASE_URL để gắn vào Azure Secret.", file=sys.stderr)
             return 1
         geo_key = os.environ.get("HOMIGO_GEOAPIFY_API_KEY", "").strip()
+        default_api_key = os.environ.get("HOMIGO_OPENAI_API_KEY", "").strip()
+        require_user_key = os.environ.get("HOMIGO_REQUIRE_USER_API_KEY", "false").strip().lower()
+        if require_user_key not in {"true", "false"}:
+            print("[ERROR] HOMIGO_REQUIRE_USER_API_KEY chỉ nhận 'true' hoặc 'false'.", file=sys.stderr)
+            return 1
 
         acr_name = args.acr_name.strip().lower()
         if not acr_name:
@@ -258,12 +263,19 @@ def main() -> int:
             "DATABASE_URL=secretref:database-url",
             "ENVIRONMENT=production",
             "ENV=production",
-            "REQUIRE_USER_API_KEY=true",
+            f"REQUIRE_USER_API_KEY={require_user_key}",
             f"GEMINI_MODEL_NAME={DEFAULT_GEMINI_MODEL}",
             f"GEMINI_BASE_URL={DEFAULT_GEMINI_BASE_URL}",
             f"CORS_ORIGINS={cors_origins_json}",
             f"CORS_ALLOWED_ORIGINS={cors_allowed_csv}",
         ]
+        if default_api_key:
+            secrets.append(f"openai-api-key={default_api_key}")
+            env_vars.extend([
+                "OPENAI_API_KEY=secretref:openai-api-key",
+                f"MODEL_NAME={DEFAULT_GEMINI_MODEL}",
+                f"OPENAI_BASE_URL={DEFAULT_GEMINI_BASE_URL}",
+            ])
         if geo_key:
             secrets.append(f"geoapify-api-key={geo_key}")
             env_vars.append("GEOAPIFY_API_KEY=secretref:geoapify-api-key")

@@ -4,7 +4,7 @@ set -euo pipefail
 # Biến môi trường mặc định an toàn cho Production trên Azure Container Apps
 export ENVIRONMENT="${ENVIRONMENT:-production}"
 export ENV="${ENV:-production}"
-export REQUIRE_USER_API_KEY="${REQUIRE_USER_API_KEY:-true}"
+export REQUIRE_USER_API_KEY="${REQUIRE_USER_API_KEY:-false}"
 export GEMINI_MODEL_NAME="${GEMINI_MODEL_NAME:-gemini-3.5-flash-lite}"
 export GEMINI_BASE_URL="${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}"
 export SEARCH_ROOM_API_BASE="${SEARCH_ROOM_API_BASE:-http://127.0.0.1:8000/api/v1}"

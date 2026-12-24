@@ -143,17 +143,15 @@ export default function AiChatPanel({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Inline API Key prompt banner when user hasn't configured a key */}
-      {!hasApiKey && onOpenApiKeyModal && (
+      {/* Inline API Key prompt banner when server requires a user-supplied key */}
+      {apiKeyRequired && !hasApiKey && onOpenApiKeyModal && (
         <div className="px-3 py-2 border-t border-amber-200/80 bg-amber-50/90 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0 text-[11.5px] text-amber-900">
             <span className="material-symbols-outlined text-[16px] text-[#D97706] shrink-0">
               key
             </span>
             <span className="truncate">
-              {apiKeyRequired
-                ? "Gắn Gemini API Key để bắt đầu chat (không lưu trên server)."
-                : "Dùng Gemini API Key riêng (không lưu trên server)."}
+              Gắn Gemini API Key để bắt đầu chat (không lưu trên server).
             </span>
           </div>
           <button
