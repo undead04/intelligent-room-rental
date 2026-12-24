@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AnchorPoint, RoomItem } from "@/app/tim-kiem-ai/types";
 
 interface RoomMapPanelProps {
@@ -35,7 +35,16 @@ export default function RoomMapPanel({
 }: RoomMapPanelProps) {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [viewMode, setViewMode] = useState<"visual" | "google">("visual");
-  const [showAnchorsList, setShowAnchorsList] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsExpanded(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isExpanded]);
 
   // Determine dynamic landmark name and category icon
   const landmarkInfo = useMemo(() => {
@@ -391,521 +400,661 @@ export default function RoomMapPanel({
     });
   }, [selectedRoom, locationText, activeOrigin]);
 
-  return (
-    <div className="bg-white rounded-2xl border border-[#D8E4DF] shadow-[0_2px_12px_rgba(15,95,74,0.04)] flex flex-col h-full overflow-hidden">
-      {/* Header đồng nhất 44px — chống rớt dòng & bỏ lặp chữ Google Maps */}
-      <div className="h-11 px-3.5 border-b border-[#E8E4DC] flex items-center justify-between gap-2 bg-white shrink-0">
-        <h2 className="text-[13.5px] font-bold text-[#0F5F4A] flex items-center gap-2 whitespace-nowrap shrink-0">
-          <span className="w-2 h-2 rounded-full bg-[#0F5F4A] shrink-0"></span>
-          <span>3. Bản đồ vị trí</span>
-        </h2>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center bg-[#F5F2EB] rounded-lg p-0.5 text-[11px] border border-[#E8E4DC]/80">
-            <button
-              type="button"
-              onClick={() => setViewMode("visual")}
-              className={`px-2 py-0.5 rounded-md font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                viewMode === "visual"
-                  ? "bg-white text-[#0F5F4A] shadow-2xs font-bold"
-                  : "text-[#4A5550] hover:text-[#121E1A]"
-              }`}
-            >
-              <span className="material-symbols-outlined text-[13px]">radar</span>
-              <span>Trực quan</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("google")}
-              className={`px-2 py-0.5 rounded-md font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                viewMode === "google"
-                  ? "bg-white text-[#0F5F4A] shadow-2xs font-bold"
-                  : "text-[#4A5550] hover:text-[#121E1A]"
-              }`}
-            >
-              <span className="material-symbols-outlined text-[13px]">map</span>
-              <span>Google Map</span>
-            </button>
-          </div>
-          <a
-            href={googleUrls.external}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-7 h-7 rounded-lg text-[#0F5F4A] hover:text-white bg-[#FAF8F4] hover:bg-[#0F5F4A] border border-[#D8E4DF] hover:border-[#0F5F4A] transition flex items-center justify-center shrink-0"
-            title={
-              googleUrls.hasDirections && activeOrigin
-                ? `Mở chỉ đường từ ${activeOrigin.label} trên Google Maps`
-                : "Mở vị trí trên Google Maps"
-            }
-            aria-label={
-              googleUrls.hasDirections
-                ? "Mở chỉ đường trên Google Maps"
-                : "Mở vị trí trên Google Maps"
-            }
-          >
-            <span className="material-symbols-outlined text-[14px]">
-              {googleUrls.hasDirections ? "directions" : "open_in_new"}
-            </span>
-          </a>
-        </div>
+  const renderHeaderControls = (inModal: boolean) => (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center bg-[#F5F2EB] rounded-lg p-0.5 text-[11px] border border-[#E8E4DC]/80">
+        <button
+          type="button"
+          onClick={() => setViewMode("visual")}
+          className={`px-2 py-0.5 rounded-md font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+            viewMode === "visual"
+              ? "bg-white text-[#0F5F4A] shadow-2xs font-bold"
+              : "text-[#4A5550] hover:text-[#121E1A]"
+          }`}
+        >
+          <span className="material-symbols-outlined text-[13px]">radar</span>
+          <span>Trực quan</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode("google")}
+          className={`px-2 py-0.5 rounded-md font-medium transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+            viewMode === "google"
+              ? "bg-white text-[#0F5F4A] shadow-2xs font-bold"
+              : "text-[#4A5550] hover:text-[#121E1A]"
+          }`}
+        >
+          <span className="material-symbols-outlined text-[13px]">map</span>
+          <span>Google Map</span>
+        </button>
       </div>
-
-      {/* Main Map Body */}
-      {viewMode === "visual" ? (
-        <div className="flex-1 relative bg-[#EEF2F0] overflow-hidden flex items-center justify-center select-none">
-          {/* Cartographic Base Layer: Blocks, Parks, Water, Arterial & Local Roads, Street Labels */}
-          <svg
-            viewBox="0 0 600 320"
-            preserveAspectRatio="xMidYMid slice"
-            className="absolute inset-0 w-full h-full pointer-events-none transition-transform duration-300"
-            style={{ transform: `scale(${zoomLevel})` }}
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            {/* Urban Green Parks & Campus Zones */}
-            <rect x="215" y="95" width="170" height="125" rx="22" fill="#DCFCE7" opacity="0.55" />
-            <rect x="25" y="20" width="130" height="80" rx="14" fill="#E2E8F0" opacity="0.55" />
-            <rect x="430" y="25" width="145" height="90" rx="14" fill="#DCFCE7" opacity="0.4" />
-            <rect x="420" y="195" width="155" height="95" rx="14" fill="#E2E8F0" opacity="0.5" />
-            <rect x="35" y="195" width="140" height="95" rx="14" fill="#DCFCE7" opacity="0.35" />
-
-            {/* Canal / River Stream */}
-            <path
-              d="M 0 275 Q 160 245, 310 285 T 600 250"
-              fill="none"
-              stroke="#BAE6FD"
-              strokeWidth="12"
-              strokeLinecap="round"
-              opacity="0.7"
-            />
-
-            {/* Fine Urban Street Grid */}
-            <g stroke="#DDE3EA" strokeWidth="1.5" opacity="0.85">
-              <line x1="90" y1="0" x2="90" y2="320" />
-              <line x1="185" y1="0" x2="185" y2="320" />
-              <line x1="415" y1="0" x2="415" y2="320" />
-              <line x1="510" y1="0" x2="510" y2="320" />
-              <line x1="0" y1="65" x2="600" y2="65" />
-              <line x1="0" y1="245" x2="600" y2="245" />
-            </g>
-
-            {/* Secondary Roads (White with slate casing) */}
-            <g stroke="#CBD5E1" strokeWidth="9" strokeLinecap="round" fill="none">
-              <path d="M 135 0 L 245 320" />
-              <path d="M 455 0 L 395 320" />
-              <path d="M 0 115 Q 300 135, 600 95" />
-            </g>
-            <g stroke="#FFFFFF" strokeWidth="6" strokeLinecap="round" fill="none">
-              <path d="M 135 0 L 245 320" />
-              <path d="M 455 0 L 395 320" />
-              <path d="M 0 115 Q 300 135, 600 95" />
-            </g>
-
-            {/* Primary Arterial Highway (Xa lộ Hà Nội / QL1A / Trục chính) */}
-            <path
-              d="M 0 225 Q 260 175, 600 135"
-              fill="none"
-              stroke="#F59E0B"
-              strokeWidth="11"
-              strokeLinecap="round"
-              opacity="0.35"
-            />
-            <path
-              d="M 0 225 Q 260 175, 600 135"
-              fill="none"
-              stroke="#FEF3C7"
-              strokeWidth="7"
-              strokeLinecap="round"
-            />
-            <path
-              d="M 0 225 Q 260 175, 600 135"
-              fill="none"
-              stroke="#D97706"
-              strokeWidth="1.5"
-              strokeDasharray="6,6"
-              strokeLinecap="round"
-              opacity="0.75"
-            />
-
-            {/* Ward / Area Background Labels */}
-            {mapRoadLabels.wards[0] && (
-              <text
-                x="45"
-                y="40"
-                fill="#64748B"
-                fontSize="9"
-                fontWeight="700"
-                letterSpacing="0.8"
-                opacity="0.7"
-              >
-                {mapRoadLabels.wards[0].toUpperCase()}
-              </text>
-            )}
-            {mapRoadLabels.wards[1] && (
-              <text
-                x="530"
-                y="62"
-                textAnchor="end"
-                fill="#0F5F4A"
-                fontSize="9"
-                fontWeight="700"
-                letterSpacing="0.8"
-                opacity="0.7"
-              >
-                {mapRoadLabels.wards[1].toUpperCase()}
-              </text>
-            )}
-            {mapRoadLabels.wards[2] && (
-              <text
-                x="530"
-                y="278"
-                textAnchor="end"
-                fill="#64748B"
-                fontSize="9"
-                fontWeight="700"
-                letterSpacing="0.6"
-                opacity="0.7"
-              >
-                {mapRoadLabels.wards[2].toUpperCase()}
-              </text>
-            )}
-
-            {/* Concentric Radar Distance Rings */}
-            {/* Ring 1: Inner (< 1km or < 500m) */}
-            <circle
-              cx="300"
-              cy="160"
-              r={radarScale.ring1.r}
-              fill="rgba(15, 95, 74, 0.04)"
-              stroke="#0F5F4A"
-              strokeWidth="1.2"
-              strokeDasharray="4,4"
-              opacity="0.55"
-            />
-            <text
-              x={300 + radarScale.ring1.r * 0.72}
-              y={160 - radarScale.ring1.r * 0.68}
-              textAnchor="start"
-              fill="#0F5F4A"
-              fontSize="8"
-              fontWeight="700"
-              opacity="0.75"
-            >
-              {`< ${radarScale.ring1.label}`}
-            </text>
-
-            {/* Ring 2: Middle (~ 2km or ~ 1km) */}
-            <circle
-              cx="300"
-              cy="160"
-              r={radarScale.ring2.r}
-              fill="rgba(15, 95, 74, 0.025)"
-              stroke="#0F5F4A"
-              strokeWidth="1.2"
-              strokeDasharray="6,4"
-              opacity="0.4"
-            />
-            <text
-              x={300 + radarScale.ring2.r * 0.72}
-              y={160 - radarScale.ring2.r * 0.68}
-              textAnchor="start"
-              fill="#0F5F4A"
-              fontSize="8"
-              fontWeight="700"
-              opacity="0.7"
-            >
-              {`~ ${radarScale.ring2.label}`}
-            </text>
-
-            {/* Ring 3: Outer (~ 3km or max scale) */}
-            <circle
-              cx="300"
-              cy="160"
-              r={radarScale.ring3.r}
-              fill="rgba(15, 95, 74, 0.01)"
-              stroke="#0F5F4A"
-              strokeWidth="1.2"
-              opacity="0.25"
-            />
-            <text
-              x={300 + radarScale.ring3.r * 0.72}
-              y={Math.max(20, 160 - radarScale.ring3.r * 0.68)}
-              textAnchor="start"
-              fill="#0F5F4A"
-              fontSize="8"
-              fontWeight="700"
-              opacity="0.6"
-            >
-              {`~ ${radarScale.ring3.label}`}
-            </text>
-
-            {/* Corridor / Multi-anchor polyline connecting all stops */}
-            {calculatedAnchors.length > 1 && (
-              <polyline
-                points={calculatedAnchors.map((a) => `${a.xSvg},${a.ySvg}`).join(" ")}
-                fill="none"
-                stroke="#0F5F4A"
-                strokeWidth="1.8"
-                strokeDasharray="3,4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity="0.38"
-              />
-            )}
-
-            {/* Active Route Line from Center Landmark (300, 160) to Selected Room Pin */}
-            {activePin && (
-              <g>
-                <line
-                  x1="300"
-                  y1="160"
-                  x2={(activePin.leftPercent / 100) * 600}
-                  y2={(activePin.topPercent / 100) * 320}
-                  stroke="#FF6B4A"
-                  strokeWidth="2.5"
-                  strokeDasharray="5,4"
-                  strokeLinecap="round"
-                />
-                <circle
-                  cx={(activePin.leftPercent / 100) * 600}
-                  cy={(activePin.topPercent / 100) * 320}
-                  r="14"
-                  fill="rgba(255, 107, 74, 0.18)"
-                />
-                {/* Route distance indicator badge placed past center landmark pill */}
-                {(activePin.pinDistText || activePin.distance) && activePin.rSvg >= 60 && (
-                  <g
-                    transform={`translate(${
-                      300 + ((activePin.leftPercent / 100) * 600 - 300) * 0.62
-                    }, ${
-                      160 + ((activePin.topPercent / 100) * 320 - 160) * 0.62
-                    })`}
-                  >
-                    <rect
-                      x="-26"
-                      y="-9"
-                      width="52"
-                      height="16"
-                      rx="8"
-                      fill="#FF6B4A"
-                      stroke="#FFFFFF"
-                      strokeWidth="1.2"
-                    />
-                    <text
-                      x="0"
-                      y="2.5"
-                      textAnchor="middle"
-                      fill="#FFFFFF"
-                      fontSize="8"
-                      fontWeight="bold"
-                    >
-                      {activePin.pinDistText || activePin.distance}
-                    </text>
-                  </g>
-                )}
-              </g>
-            )}
-          </svg>
-
-          {/* Center Landmark Pin (UIT / Trường ĐH / Quận) */}
-          <div
-            className="relative z-10 flex flex-col items-center transition-transform duration-300 pointer-events-none"
-            style={{ transform: `scale(${zoomLevel})` }}
-          >
-            <div className="w-9 h-9 rounded-full bg-[#0F5F4A] text-white flex items-center justify-center shadow-lg border-2 border-white ring-4 ring-[#0F5F4A]/15">
-              <span className="material-symbols-outlined text-[18px]">
-                {activeOrigin?.isNearestAnchor ? "train" : landmarkInfo.icon}
-              </span>
-            </div>
-            <span className="mt-1 px-2 py-0.5 bg-[#004635] text-white text-[9.5px] font-extrabold rounded-full shadow-xs tracking-wide max-w-[140px] truncate text-center">
-              {activeOrigin?.isNearestAnchor && selectedRoom?.nearest_anchor
-                ? selectedRoom.nearest_anchor
-                : landmarkInfo.shortName}
-            </span>
-          </div>
-
-          {/* Secondary Multi-anchor Markers (tuyến Metro / nhiều điểm mốc) */}
-          {calculatedAnchors
-            .filter((a) => !a.isCenter)
-            .map((a, idx) => (
-              <div
-                key={`anchor-${a.name}-${idx}`}
-                style={{
-                  top: `${a.topPercent}%`,
-                  left: `${a.leftPercent}%`,
-                  transform: `translate(-50%, -50%) scale(${zoomLevel})`,
-                }}
-                className="pointer-events-none absolute z-15 flex flex-col items-center"
-                title={a.name}
-              >
-                <div className="w-4.5 h-4.5 rounded-full bg-white text-[#0F5F4A] border-[1.5px] border-[#0F5F4A] shadow-xs flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[10px]">train</span>
-                </div>
-                <span className="mt-0.5 px-1.5 py-[1px] rounded-full bg-white/90 text-[#0F5F4A] border border-[#0F5F4A]/20 text-[8.5px] font-bold leading-tight whitespace-nowrap shadow-2xs max-w-[92px] truncate">
-                  {a.shortLabel}
-                </span>
-              </div>
-            ))}
-
-          {/* Room Pin Teardrop Markers (Google Maps style) */}
-          {calculatedPins.map((room) => {
-            const isSelected = selectedRoom?.id === room.id;
-            return (
-              <div
-                key={room.id}
-                onClick={() => onSelectRoom(room.id)}
-                style={{
-                  top: `${room.topPercent}%`,
-                  left: `${room.leftPercent}%`,
-                  transform: `translate(-50%, -100%) scale(${zoomLevel * (isSelected ? 1.25 : 1)})`,
-                }}
-                className={`absolute z-20 flex flex-col items-center cursor-pointer transition-all duration-300 origin-bottom ${isSelected
-                  ? "z-30 drop-shadow-[0_4px_10px_rgba(234,179,8,0.55)]"
-                  : "hover:scale-115 drop-shadow-md"
-                  }`}
-                title={`${room.rankText}: ${room.title} | ${room.price} | Cách ${room.nearest_anchor || landmarkInfo.shortName}: ${room.distance}`}
-              >
-                <svg
-                  width={isSelected ? "30" : "26"}
-                  height={isSelected ? "40" : "34"}
-                  viewBox="0 0 24 32"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="transition-all duration-200"
-                >
-                  {/* Google Maps Teardrop Shape */}
-                  <path
-                    d="M12 0C5.37258 0 0 5.37258 0 12C0 21 12 32 12 32C12 32 24 21 24 12C24 5.37258 18.6274 0 12 0Z"
-                    fill={isSelected ? "#EAB308" : "#0F5F4A"}
-                    stroke="#FFFFFF"
-                    strokeWidth={isSelected ? "2" : "1.6"}
-                  />
-                  {/* Center Circle for Number Badge */}
-                  <circle cx="12" cy="11.5" r="7.5" fill="#FFFFFF" />
-                  {/* Pin Number */}
-                  <text
-                    x="12"
-                    y="15.2"
-                    textAnchor="middle"
-                    fill={isSelected ? "#A16207" : "#0F5F4A"}
-                    fontSize="10.5"
-                    fontWeight="900"
-                    fontFamily="system-ui, -apple-system, sans-serif"
-                  >
-                    {room.rank}
-                  </text>
-                </svg>
-              </div>
-            );
-          })}
-
-          {/* Zoom Controls */}
-          <div className="absolute right-2.5 top-2.5 z-20 flex flex-col bg-white rounded-lg shadow-sm border border-[#E8E4DC] overflow-hidden text-xs">
-            <button
-              onClick={() => setZoomLevel((z) => Math.min(1.4, Number((z + 0.15).toFixed(2))))}
-              className="w-7 h-7 flex items-center justify-center hover:bg-[#E9F7F0] text-[#121E1A] font-bold border-b border-[#E8E4DC] transition cursor-pointer"
-              title="Phóng to"
-            >
-              +
-            </button>
-            <button
-              onClick={() => setZoomLevel((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
-              className="w-7 h-7 flex items-center justify-center hover:bg-[#E9F7F0] text-[#121E1A] font-bold transition cursor-pointer"
-              title="Thu nhỏ"
-            >
-              -
-            </button>
-          </div>
-
-          {/* Multi-anchor toggle button & popover list */}
-          {anchors && anchors.length > 1 && (
-            <div className="absolute left-2.5 bottom-2.5 z-30">
-              {showAnchorsList && (
-                <div className="mb-1.5 w-52 max-h-36 overflow-y-auto rounded-xl bg-white/95 backdrop-blur-xs border border-[#D8E4DF] shadow-md p-2 text-[10.5px]">
-                  <div className="flex items-center justify-between mb-1 pb-1 border-b border-[#E8E4DC]">
-                    <span className="font-bold text-[#0F5F4A]">
-                      Danh sách {anchors.length} điểm mốc
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowAnchorsList(false)}
-                      className="text-[#6F7974] hover:text-[#121E1A] cursor-pointer"
-                      aria-label="Đóng danh sách điểm mốc"
-                    >
-                      <span className="material-symbols-outlined text-[13px]">close</span>
-                    </button>
-                  </div>
-                  <ol className="space-y-1">
-                    {anchors.map((a, idx) => {
-                      const isNearest =
-                        activeOrigin?.isNearestAnchor &&
-                        activeOrigin.label.toLowerCase().trim() === a.name.toLowerCase().trim();
-                      return (
-                        <li
-                          key={`${a.name}-${idx}`}
-                          className={`flex items-start gap-1.5 rounded-md px-1.5 py-0.5 ${
-                            isNearest
-                              ? "bg-[#E9F7F0] text-[#0F5F4A] font-bold"
-                              : "text-[#3F4944]"
-                          }`}
-                        >
-                          <span className="shrink-0 font-semibold text-[#6F7974]">{idx + 1}.</span>
-                          <span className="truncate" title={a.name}>
-                            {a.name}
-                          </span>
-                          {isNearest && (
-                            <span className="ml-auto shrink-0 text-[9px] text-[#0F5F4A]">Gần nhất</span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowAnchorsList((v) => !v)}
-                className="flex items-center gap-1 rounded-full bg-white/95 hover:bg-[#E9F7F0] px-2 py-0.5 text-[10px] font-semibold text-[#0F5F4A] shadow-xs border border-[#D8E4DF] transition cursor-pointer"
-                title="Xem toàn bộ danh sách điểm mốc"
-                aria-expanded={showAnchorsList}
-              >
-                <span className="material-symbols-outlined text-[12px]">hub</span>
-                <span>{anchors.length} điểm mốc</span>
-                <span className="material-symbols-outlined text-[12px]">
-                  {showAnchorsList ? "expand_more" : "expand_less"}
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* Re-center Button */}
-          <div className="absolute right-2.5 bottom-2.5 z-20 bg-white rounded-lg shadow-sm border border-[#E8E4DC]">
-            <button
-              onClick={() => setZoomLevel(1)}
-              className="w-7 h-7 flex items-center justify-center hover:bg-[#E9F7F0] text-[#0F5F4A] transition cursor-pointer"
-              title={`Đặt lại góc nhìn ${landmarkInfo.shortName}`}
-            >
-              <span className="material-symbols-outlined text-[16px]">my_location</span>
-            </button>
-          </div>
-        </div>
-      ) : (
-        /* Google Maps Live Directions Iframe Mode (mặc định xe máy / driving, full khung) */
-        <div className="flex-1 relative bg-[#E2E8F0] min-h-0 overflow-hidden">
-          <iframe
-            key={googleUrls.embed}
-            title={
-              googleUrls.hasDirections && activeOrigin
-                ? `Chỉ đường xe máy từ ${activeOrigin.label} đến phòng`
-                : "Google Maps Location"
-            }
-            src={googleUrls.embed}
-            className="w-full h-full border-0"
-            loading="lazy"
-            allowFullScreen
-            referrerPolicy="no-referrer-when-downgrade"
-          />
-        </div>
+      <a
+        href={googleUrls.external}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="w-7 h-7 rounded-lg text-[#0F5F4A] hover:text-white bg-[#FAF8F4] hover:bg-[#0F5F4A] border border-[#D8E4DF] hover:border-[#0F5F4A] transition flex items-center justify-center shrink-0"
+        title={
+          googleUrls.hasDirections && activeOrigin
+            ? `Mở chỉ đường từ ${activeOrigin.label} trên Google Maps`
+            : "Mở vị trí trên Google Maps"
+        }
+        aria-label={
+          googleUrls.hasDirections
+            ? "Mở chỉ đường trên Google Maps"
+            : "Mở vị trí trên Google Maps"
+        }
+      >
+        <span className="material-symbols-outlined text-[14px]">
+          {googleUrls.hasDirections ? "directions" : "open_in_new"}
+        </span>
+      </a>
+      {inModal && (
+        <button
+          type="button"
+          onClick={() => setIsExpanded(false)}
+          className="w-7 h-7 rounded-lg text-[#0F5F4A] hover:text-white bg-[#FAF8F4] hover:bg-[#0F5F4A] border border-[#D8E4DF] hover:border-[#0F5F4A] transition flex items-center justify-center shrink-0 cursor-pointer"
+          title="Đóng bản đồ (Esc)"
+          aria-label="Đóng bản đồ"
+        >
+          <span className="material-symbols-outlined text-[15px]">close</span>
+        </button>
       )}
     </div>
+  );
+
+  const renderMapBody = (inModal: boolean) =>
+    viewMode === "visual" ? (
+      <div
+        onClick={() => {
+          if (!inModal) setIsExpanded(true);
+        }}
+        className={`flex-1 relative bg-[#EBF1EE] overflow-hidden flex items-center justify-center select-none ${
+          inModal ? "" : "cursor-zoom-in group"
+        }`}
+        title={inModal ? undefined : "Nhấn vào bản đồ để phóng to"}
+      >
+        {/* Cartographic Base Layer: Blocks, Parks, Water, Arterial & Local Roads, Street Labels */}
+        <svg
+          viewBox="0 0 600 320"
+          preserveAspectRatio="xMidYMid slice"
+          className="absolute inset-0 w-full h-full pointer-events-none transition-transform duration-300"
+          style={{ transform: `scale(${zoomLevel})` }}
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <pattern id={inModal ? "cityGridLg" : "cityGridSm"} width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#DCE3E0" strokeWidth="0.6" opacity="0.6" />
+            </pattern>
+            <linearGradient id={inModal ? "waterGradLg" : "waterGradSm"} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#93C5FD" stopOpacity="0.65" />
+              <stop offset="50%" stopColor="#BAE6FD" stopOpacity="0.75" />
+              <stop offset="100%" stopColor="#7DD3FC" stopOpacity="0.65" />
+            </linearGradient>
+          </defs>
+
+          {/* Subtle urban background grid */}
+          <rect x="0" y="0" width="600" height="320" fill={`url(#${inModal ? "cityGridLg" : "cityGridSm"})`} />
+
+          {/* Urban Green Parks, Campus Zones & Residential Blocks */}
+          <rect x="210" y="92" width="180" height="132" rx="22" fill="#D1FAE5" stroke="#86EFAC" strokeWidth="1" opacity="0.58" />
+          <rect x="24" y="18" width="136" height="82" rx="14" fill="#E2E8F0" stroke="#CBD5E1" strokeWidth="0.8" opacity="0.58" />
+          <rect x="428" y="22" width="148" height="92" rx="14" fill="#DCFCE7" stroke="#86EFAC" strokeWidth="0.8" opacity="0.45" />
+          <rect x="418" y="196" width="158" height="96" rx="14" fill="#E2E8F0" stroke="#CBD5E1" strokeWidth="0.8" opacity="0.5" />
+          <rect x="30" y="192" width="145" height="96" rx="14" fill="#DCFCE7" stroke="#86EFAC" strokeWidth="0.8" opacity="0.4" />
+
+          {/* Stylized Building Footprints for Map Texture */}
+          <g fill="#CBD5E1" opacity="0.45">
+            <rect x="36" y="54" width="26" height="18" rx="3" />
+            <rect x="68" y="54" width="20" height="14" rx="3" />
+            <rect x="108" y="48" width="32" height="22" rx="3" />
+            <rect x="436" y="214" width="28" height="16" rx="3" />
+            <rect x="472" y="220" width="36" height="20" rx="3" />
+            <rect x="520" y="210" width="24" height="28" rx="3" />
+            <rect x="234" y="114" width="22" height="14" rx="3" fill="#86EFAC" opacity="0.7" />
+            <rect x="342" y="176" width="26" height="16" rx="3" fill="#86EFAC" opacity="0.7" />
+          </g>
+
+          {/* Canal / River Stream */}
+          <path
+            d="M 0 278 Q 160 242, 310 286 T 600 248"
+            fill="none"
+            stroke={`url(#${inModal ? "waterGradLg" : "waterGradSm"})`}
+            strokeWidth="13"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 0 278 Q 160 242, 310 286 T 600 248"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="1.2"
+            strokeDasharray="6,10"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+
+          {/* Fine Urban Street Grid */}
+          <g stroke="#DCE4E0" strokeWidth="1.8" opacity="0.9">
+            <line x1="90" y1="0" x2="90" y2="320" />
+            <line x1="185" y1="0" x2="185" y2="320" />
+            <line x1="415" y1="0" x2="415" y2="320" />
+            <line x1="510" y1="0" x2="510" y2="320" />
+            <line x1="0" y1="65" x2="600" y2="65" />
+            <line x1="0" y1="245" x2="600" y2="245" />
+          </g>
+
+          {/* Secondary Roads (White with slate casing) */}
+          <g stroke="#CBD5E1" strokeWidth="10" strokeLinecap="round" fill="none">
+            <path d="M 135 0 L 245 320" />
+            <path d="M 455 0 L 395 320" />
+            <path d="M 0 115 Q 300 135, 600 95" />
+          </g>
+          <g stroke="#FFFFFF" strokeWidth="6.5" strokeLinecap="round" fill="none">
+            <path d="M 135 0 L 245 320" />
+            <path d="M 455 0 L 395 320" />
+            <path d="M 0 115 Q 300 135, 600 95" />
+          </g>
+
+          {/* Primary Arterial Highway (Xa lộ Hà Nội / QL1A / Trục chính) */}
+          <path
+            d="M 0 225 Q 260 175, 600 135"
+            fill="none"
+            stroke="#D97706"
+            strokeWidth="12"
+            strokeLinecap="round"
+            opacity="0.22"
+          />
+          <path
+            d="M 0 225 Q 260 175, 600 135"
+            fill="none"
+            stroke="#FEF3C7"
+            strokeWidth="8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 0 225 Q 260 175, 600 135"
+            fill="none"
+            stroke="#D97706"
+            strokeWidth="1.4"
+            strokeDasharray="6,6"
+            strokeLinecap="round"
+            opacity="0.78"
+          />
+
+          {/* Dynamic Real Street Name Labels */}
+          {mapRoadLabels.streets[0] && (
+            <text
+              x="108"
+              y="207"
+              fill="#92400E"
+              fontSize={inModal ? "8.5" : "7.2"}
+              fontWeight="700"
+              transform="rotate(-10 108 207)"
+              paintOrder="stroke"
+              stroke="#FFFFFF"
+              strokeWidth="2.6"
+              strokeLinejoin="round"
+            >
+              {mapRoadLabels.streets[0]}
+            </text>
+          )}
+          {mapRoadLabels.streets[1] && (
+            <text
+              x="472"
+              y="108"
+              textAnchor="middle"
+              fill="#475569"
+              fontSize={inModal ? "8" : "6.8"}
+              fontWeight="600"
+              transform="rotate(-5 472 108)"
+              paintOrder="stroke"
+              stroke="#FFFFFF"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            >
+              {mapRoadLabels.streets[1]}
+            </text>
+          )}
+          {mapRoadLabels.streets[2] && (
+            <text
+              x="166"
+              y="88"
+              fill="#475569"
+              fontSize={inModal ? "7.8" : "6.6"}
+              fontWeight="600"
+              transform="rotate(71 166 88)"
+              paintOrder="stroke"
+              stroke="#FFFFFF"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            >
+              {mapRoadLabels.streets[2]}
+            </text>
+          )}
+
+          {/* Cardinal Compass Crosshair Lines */}
+          <g stroke="#0F5F4A" strokeWidth="0.7" strokeDasharray="2,4" opacity="0.22">
+            <line x1="300" y1={160 - radarScale.ring3.r} x2="300" y2={160 + radarScale.ring3.r} />
+            <line x1={300 - radarScale.ring3.r} y1="160" x2={300 + radarScale.ring3.r} y2="160" />
+          </g>
+
+          {/* Ward / Area Background Labels */}
+          {mapRoadLabels.wards[0] && (
+            <text
+              x="42"
+              y="38"
+              fill="#64748B"
+              fontSize="8.5"
+              fontWeight="700"
+              letterSpacing="0.8"
+              opacity="0.75"
+            >
+              {mapRoadLabels.wards[0].toUpperCase()}
+            </text>
+          )}
+          {mapRoadLabels.wards[1] && (
+            <text
+              x="546"
+              y="56"
+              textAnchor="end"
+              fill="#0F5F4A"
+              fontSize="8.5"
+              fontWeight="700"
+              letterSpacing="0.8"
+              opacity="0.75"
+            >
+              {mapRoadLabels.wards[1].toUpperCase()}
+            </text>
+          )}
+          {mapRoadLabels.wards[2] && (
+            <text
+              x="546"
+              y="282"
+              textAnchor="end"
+              fill="#64748B"
+              fontSize="8.5"
+              fontWeight="700"
+              letterSpacing="0.6"
+              opacity="0.75"
+            >
+              {mapRoadLabels.wards[2].toUpperCase()}
+            </text>
+          )}
+
+          {/* Concentric Radar Distance Rings */}
+          <circle
+            cx="300"
+            cy="160"
+            r={radarScale.ring1.r}
+            fill="rgba(15, 95, 74, 0.045)"
+            stroke="#0F5F4A"
+            strokeWidth="1.2"
+            strokeDasharray="4,4"
+            opacity="0.58"
+          />
+          <text
+            x={300 + radarScale.ring1.r * 0.72}
+            y={160 - radarScale.ring1.r * 0.68}
+            textAnchor="start"
+            fill="#0F5F4A"
+            fontSize="8"
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#FFFFFF"
+            strokeWidth="2.2"
+            opacity="0.85"
+          >
+            {`< ${radarScale.ring1.label}`}
+          </text>
+
+          <circle
+            cx="300"
+            cy="160"
+            r={radarScale.ring2.r}
+            fill="rgba(15, 95, 74, 0.025)"
+            stroke="#0F5F4A"
+            strokeWidth="1.2"
+            strokeDasharray="6,4"
+            opacity="0.42"
+          />
+          <text
+            x={300 + radarScale.ring2.r * 0.72}
+            y={160 - radarScale.ring2.r * 0.68}
+            textAnchor="start"
+            fill="#0F5F4A"
+            fontSize="8"
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#FFFFFF"
+            strokeWidth="2.2"
+            opacity="0.8"
+          >
+            {`~ ${radarScale.ring2.label}`}
+          </text>
+
+          <circle
+            cx="300"
+            cy="160"
+            r={radarScale.ring3.r}
+            fill="rgba(15, 95, 74, 0.01)"
+            stroke="#0F5F4A"
+            strokeWidth="1.2"
+            opacity="0.28"
+          />
+          <text
+            x={300 + radarScale.ring3.r * 0.72}
+            y={Math.max(20, 160 - radarScale.ring3.r * 0.68)}
+            textAnchor="start"
+            fill="#0F5F4A"
+            fontSize="8"
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#FFFFFF"
+            strokeWidth="2.2"
+            opacity="0.72"
+          >
+            {`~ ${radarScale.ring3.label}`}
+          </text>
+
+          {/* Corridor / Multi-anchor polyline connecting all stops */}
+          {calculatedAnchors.length > 1 && (
+            <polyline
+              points={calculatedAnchors.map((a) => `${a.xSvg},${a.ySvg}`).join(" ")}
+              fill="none"
+              stroke="#0F5F4A"
+              strokeWidth="1.8"
+              strokeDasharray="3,4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity="0.42"
+            />
+          )}
+
+          {/* Active Route Line from Center Landmark (300, 160) to Selected Room Pin */}
+          {activePin && (
+            <g>
+              <line
+                x1="300"
+                y1="160"
+                x2={(activePin.leftPercent / 100) * 600}
+                y2={(activePin.topPercent / 100) * 320}
+                stroke="#FF6B4A"
+                strokeWidth="2.6"
+                strokeDasharray="5,4"
+                strokeLinecap="round"
+              />
+              <circle
+                cx={(activePin.leftPercent / 100) * 600}
+                cy={(activePin.topPercent / 100) * 320}
+                r="14"
+                fill="rgba(255, 107, 74, 0.2)"
+              />
+              {(activePin.pinDistText || activePin.distance) && activePin.rSvg >= 60 && (
+                <g
+                  transform={`translate(${
+                    300 + ((activePin.leftPercent / 100) * 600 - 300) * 0.62
+                  }, ${
+                    160 + ((activePin.topPercent / 100) * 320 - 160) * 0.62
+                  })`}
+                >
+                  <rect
+                    x="-26"
+                    y="-9"
+                    width="52"
+                    height="16"
+                    rx="8"
+                    fill="#FF6B4A"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.2"
+                  />
+                  <text
+                    x="0"
+                    y="2.5"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontSize="8"
+                    fontWeight="bold"
+                  >
+                    {activePin.pinDistText || activePin.distance}
+                  </text>
+                </g>
+              )}
+            </g>
+          )}
+        </svg>
+
+        {/* Center Landmark Pin */}
+        <div
+          className="relative z-10 flex flex-col items-center transition-transform duration-300 pointer-events-none"
+          style={{ transform: `scale(${zoomLevel})` }}
+        >
+          <div className="w-9 h-9 rounded-full bg-[#0F5F4A] text-white flex items-center justify-center shadow-lg border-2 border-white ring-4 ring-[#0F5F4A]/15">
+            <span className="material-symbols-outlined text-[18px]">
+              {activeOrigin?.isNearestAnchor ? "train" : landmarkInfo.icon}
+            </span>
+          </div>
+          <span className="mt-1 px-2 py-0.5 bg-[#004635] text-white text-[9.5px] font-extrabold rounded-full shadow-xs tracking-wide max-w-[140px] truncate text-center">
+            {activeOrigin?.isNearestAnchor && selectedRoom?.nearest_anchor
+              ? selectedRoom.nearest_anchor
+              : landmarkInfo.shortName}
+          </span>
+        </div>
+
+        {/* Secondary Multi-anchor Markers */}
+        {calculatedAnchors
+          .filter((a) => !a.isCenter)
+          .map((a, idx) => (
+            <div
+              key={`anchor-${a.name}-${idx}`}
+              style={{
+                top: `${a.topPercent}%`,
+                left: `${a.leftPercent}%`,
+                transform: `translate(-50%, -50%) scale(${zoomLevel})`,
+              }}
+              className="pointer-events-none absolute z-15 flex flex-col items-center"
+              title={a.name}
+            >
+              <div className="w-4.5 h-4.5 rounded-full bg-white text-[#0F5F4A] border-[1.5px] border-[#0F5F4A] shadow-xs flex items-center justify-center">
+                <span className="material-symbols-outlined text-[10px]">train</span>
+              </div>
+              <span className="mt-0.5 px-1.5 py-[1px] rounded-full bg-white/92 text-[#0F5F4A] border border-[#0F5F4A]/20 text-[8.5px] font-bold leading-tight whitespace-nowrap shadow-2xs max-w-[96px] truncate">
+                {a.shortLabel}
+              </span>
+            </div>
+          ))}
+
+        {/* Room Pin Teardrop Markers */}
+        {calculatedPins.map((room) => {
+          const isSelected = selectedRoom?.id === room.id;
+          return (
+            <div
+              key={room.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectRoom(room.id);
+              }}
+              style={{
+                top: `${room.topPercent}%`,
+                left: `${room.leftPercent}%`,
+                transform: `translate(-50%, -100%) scale(${zoomLevel * (isSelected ? 1.25 : 1)})`,
+              }}
+              className={`absolute z-20 flex flex-col items-center cursor-pointer transition-all duration-300 origin-bottom ${
+                isSelected
+                  ? "z-30 drop-shadow-[0_4px_10px_rgba(234,179,8,0.55)]"
+                  : "hover:scale-115 drop-shadow-md"
+              }`}
+              title={`${room.rankText}: ${room.title} | ${room.price} | Cách ${room.nearest_anchor || landmarkInfo.shortName}: ${room.distance}`}
+            >
+              {inModal && isSelected && (
+                <div className="mb-0.5 px-2 py-0.5 rounded-md bg-white/95 border border-[#EAB308]/60 shadow-sm text-[9px] font-bold text-[#121E1A] whitespace-nowrap max-w-[160px] truncate">
+                  {room.price.replace(/\s*\/\s*(tháng|thang|month)\s*$/i, "")}
+                  {room.shortStreet ? ` · ${room.shortStreet}` : ""}
+                </div>
+              )}
+              <svg
+                width={isSelected ? "30" : "26"}
+                height={isSelected ? "40" : "34"}
+                viewBox="0 0 24 32"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="transition-all duration-200"
+              >
+                <path
+                  d="M12 0C5.37258 0 0 5.37258 0 12C0 21 12 32 12 32C12 32 24 21 24 12C24 5.37258 18.6274 0 12 0Z"
+                  fill={isSelected ? "#EAB308" : "#0F5F4A"}
+                  stroke="#FFFFFF"
+                  strokeWidth={isSelected ? "2" : "1.6"}
+                />
+                <circle cx="12" cy="11.5" r="7.5" fill="#FFFFFF" />
+                <text
+                  x="12"
+                  y="15.2"
+                  textAnchor="middle"
+                  fill={isSelected ? "#A16207" : "#0F5F4A"}
+                  fontSize="10.5"
+                  fontWeight="900"
+                  fontFamily="system-ui, -apple-system, sans-serif"
+                >
+                  {room.rank}
+                </text>
+              </svg>
+            </div>
+          );
+        })}
+
+        {/* Zoom Controls */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-2.5 top-2.5 z-20 flex flex-col bg-white rounded-lg shadow-sm border border-[#E8E4DC] overflow-hidden text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomLevel((z) => Math.min(1.5, Number((z + 0.15).toFixed(2))))}
+            className="w-7 h-7 flex items-center justify-center hover:bg-[#E9F7F0] text-[#121E1A] font-bold border-b border-[#E8E4DC] transition cursor-pointer"
+            title="Phóng to"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomLevel((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
+            className="w-7 h-7 flex items-center justify-center hover:bg-[#E9F7F0] text-[#121E1A] font-bold transition cursor-pointer"
+            title="Thu nhỏ"
+          >
+            -
+          </button>
+        </div>
+
+        {/* Re-center Button */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-2.5 bottom-2.5 z-20 bg-white rounded-lg shadow-sm border border-[#E8E4DC]"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomLevel(1)}
+            className="w-7 h-7 flex items-center justify-center hover:bg-[#E9F7F0] text-[#0F5F4A] transition cursor-pointer"
+            title={`Đặt lại góc nhìn ${landmarkInfo.shortName}`}
+          >
+            <span className="material-symbols-outlined text-[16px]">my_location</span>
+          </button>
+        </div>
+      </div>
+    ) : (
+      /* Google Maps Live Directions Iframe Mode (mặc định xe máy / driving, full khung) */
+      <div className="flex-1 relative bg-[#E2E8F0] min-h-0 overflow-hidden">
+        <iframe
+          key={`${inModal ? "modal" : "card"}-${googleUrls.embed}`}
+          title={
+            googleUrls.hasDirections && activeOrigin
+              ? `Chỉ đường xe máy từ ${activeOrigin.label} đến phòng`
+              : "Google Maps Location"
+          }
+          src={googleUrls.embed}
+          className="w-full h-full border-0"
+          loading="lazy"
+          allowFullScreen
+          referrerPolicy="no-referrer-when-downgrade"
+        />
+      </div>
+    );
+
+  return (
+    <>
+      <div className="bg-white rounded-2xl border border-[#D8E4DF] shadow-[0_2px_12px_rgba(15,95,74,0.04)] flex flex-col h-full overflow-hidden">
+        {/* Header đồng nhất 44px */}
+        <div className="h-11 px-3.5 border-b border-[#E8E4DC] flex items-center justify-between gap-2 bg-white shrink-0">
+          <h2 className="text-[13.5px] font-bold text-[#0F5F4A] flex items-center gap-2 whitespace-nowrap shrink-0">
+            <span className="w-2 h-2 rounded-full bg-[#0F5F4A] shrink-0"></span>
+            <span>3. Bản đồ vị trí</span>
+          </h2>
+          {renderHeaderControls(false)}
+        </div>
+
+        {renderMapBody(false)}
+      </div>
+
+      {/* Fullscreen / Expanded Map Modal */}
+      {isExpanded && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-6"
+          onClick={() => setIsExpanded(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bản đồ vị trí phóng to"
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#D8E4DF] shadow-2xl w-full max-w-5xl h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-12 px-4 border-b border-[#E8E4DC] flex items-center justify-between gap-3 bg-[#FAF8F4] shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#0F5F4A] shrink-0"></span>
+                <span className="text-sm font-bold text-[#0F5F4A] truncate">
+                  Bản đồ vị trí —{" "}
+                  {activeOrigin?.isNearestAnchor && selectedRoom?.nearest_anchor
+                    ? selectedRoom.nearest_anchor
+                    : landmarkInfo.shortName}
+                </span>
+              </div>
+              {renderHeaderControls(true)}
+            </div>
+
+            {renderMapBody(true)}
+
+            {rooms.length > 0 && (
+              <div className="shrink-0 px-3 py-2 border-t border-[#E8E4DC] bg-white flex items-center gap-2 overflow-x-auto">
+                {rooms.map((room) => {
+                  const isSelected = selectedRoom?.id === room.id;
+                  return (
+                    <button
+                      key={`modal-room-${room.id}`}
+                      type="button"
+                      onClick={() => onSelectRoom(room.id)}
+                      className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border transition cursor-pointer ${
+                        isSelected
+                          ? "bg-[#FEF9C3] border-[#EAB308] text-[#854D0E] font-bold"
+                          : "bg-[#FAF8F4] border-[#E8E4DC] text-[#3F4944] hover:border-[#0F5F4A]/50"
+                      }`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full text-[9.5px] font-bold flex items-center justify-center ${
+                          isSelected ? "bg-[#EAB308] text-white" : "bg-[#0F5F4A] text-white"
+                        }`}
+                      >
+                        {room.rank}
+                      </span>
+                      <span>{room.price.replace(/\s*\/\s*(tháng|thang|month)\s*$/i, "")}</span>
+                      {room.distance && (
+                        <span className="text-[#6F7974]">· {formatPinDistance(room.distance)}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
