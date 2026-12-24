@@ -89,6 +89,22 @@ def make_understand_node(deps: Deps):
         paged_pool = list(getattr(session, "paged_rooms", None) or visible_rooms)
         if plan.page_switched:
             prior_rooms = list(plan.page_rooms)
+            enrich_fn = getattr(deps, "enrich_road_distance", None)
+            if (
+                prior_rooms
+                and getattr(plan.preferences, "has_point", False)
+                and callable(enrich_fn)
+                and any(getattr(r, "distance_source", None) != "road" for r in prior_rooms)
+            ):
+                prior_rooms = list(enrich_fn(prior_rooms, plan.preferences))
+                by_id = {r.id: r for r in prior_rooms}
+                if hasattr(session, "paged_rooms") and session.paged_rooms:
+                    session.paged_rooms = [by_id.get(r.id, r) for r in session.paged_rooms]
+                try:
+                    from intelligence.insights import build_decision_insights
+                    plan.insights = build_decision_insights(prior_rooms)
+                except Exception:
+                    pass
         elif plan.direct_reply and plan.page_rooms:
             prior_rooms = list(plan.page_rooms)
         elif need_prior_rooms:

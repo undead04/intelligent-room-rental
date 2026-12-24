@@ -121,6 +121,12 @@ class RoomItem(BaseModel):
     address: str = Field("", description="Địa chỉ phòng (rỗng nếu backend không có)")
     distance: str = Field("", description="Khoảng cách tới điểm tìm kiếm (rỗng nếu không xác định được)")
     nearest_anchor: Optional[str] = Field(None, description="Tên điểm mốc gần nhất trong tìm kiếm đa điểm (vd: 'Ga Thủ Đức')")
+    road_distance_km: Optional[float] = Field(None, description="Khoảng cách đường bộ thực tế (km) từ OSRM")
+    travel_time_min: Optional[int] = Field(None, description="Thời gian di chuyển đường bộ ước tính (phút)")
+    distance_source: Optional[Literal["road", "straight"]] = Field(
+        None,
+        description="Nguồn tính khoảng cách: road (đường bộ) hoặc straight (đường chim bay)",
+    )
     photoCount: int = Field(0, description="Số lượng ảnh")
     image: str = Field("", description="URL ảnh đại diện")
     tags: list[str] = Field(default_factory=list, description="Thẻ đã xác thực (diện tích, loại phòng, yếu tố rerank)")
@@ -291,6 +297,7 @@ class RoomItem(BaseModel):
             address=listing.get("address_raw") or "",
             distance=dist_str,
             nearest_anchor=nearest_anchor,
+            distance_source="straight" if dist_str else None,
             photoCount=photo_count,
             image=main_image or "/property-placeholder.svg",
             tags=tags,

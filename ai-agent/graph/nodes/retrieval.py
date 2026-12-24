@@ -447,6 +447,26 @@ def make_retrieval_node(deps: Deps):
             dropped_summary = _summarize_dropped(rooms, ctx.dropped)
             paged_rooms = ctx.valid_rooms[:MAX_PAGED_ROOMS]
             rooms = paged_rooms[:DEFAULT_SEARCH_LIMIT]
+            if (
+                rooms
+                and pref.has_point
+                and callable(getattr(deps, "enrich_road_distance", None))
+            ):
+                enriched_rooms = tool_event(
+                    trace,
+                    "enrich_road_distance",
+                    {"rooms_count": len(rooms)},
+                    lambda: deps.enrich_road_distance(rooms, pref),
+                    lambda items: {
+                        "road_enriched": sum(
+                            1 for r in items if getattr(r, "distance_source", None) == "road"
+                        ),
+                        "total": len(items),
+                    },
+                    node="retrieval_node",
+                )
+                rooms = list(enriched_rooms)
+                paged_rooms = list(enriched_rooms) + paged_rooms[len(enriched_rooms):]
             session.zero_result_streak = 0 if rooms else session.zero_result_streak + 1
             extra = {
                 "context_grounded": ctx.is_grounded,

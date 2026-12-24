@@ -14,6 +14,7 @@ export type {
 } from "./listing";
 
 export type {
+  AnchorPoint,
   AgentChatRequest,
   AgentResponse,
   AgentTraceEvent,

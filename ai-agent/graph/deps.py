@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import os
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 from core import MODEL_CALL_LIMIT, TOOL_CALL_LIMIT
 from domain.budget import MarketFetcher
@@ -34,6 +34,7 @@ class Deps:
     market_fetcher: Optional[MarketFetcher] = None
     full_price_stats: Optional[Callable[..., Optional[dict[str, Any]]]] = None
     decision_agent: Optional[Callable[[], Any]] = None
+    enrich_road_distance: Optional[Callable[[Sequence[Any], Any], list[Any]]] = None
     guard: Callable[[str], GuardrailResult] = check_guardrails
     enable_critic: bool = False
     trace_store: Optional[TraceStore] = None
@@ -70,6 +71,7 @@ def default_deps(*, enable_critic: bool = False, sessions: Any = None) -> Deps:
     from safety.grounding import backend_market_fetcher
     from skills.skills_discovery import discover_housing_skills
     from tools.housing_tools import admin_lookup, consult_skill, fetch_full_price_stats, geocode_point, search_rooms_api
+    from tools.routing_service import enrich_rooms_road_distance
 
     decision_prompt = build_decision_prompt()
     advice_prompt = build_advice_prompt()
@@ -111,6 +113,7 @@ def default_deps(*, enable_critic: bool = False, sessions: Any = None) -> Deps:
         market_fetcher=backend_market_fetcher,
         full_price_stats=fetch_full_price_stats,
         decision_agent=_agent,
+        enrich_road_distance=enrich_rooms_road_distance,
         enable_critic=enable_critic,
         constrained_generation=constrained_val,
     )

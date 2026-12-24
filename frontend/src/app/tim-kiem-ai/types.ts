@@ -1,4 +1,5 @@
 import type {
+  AnchorPoint,
   RoomItem,
   UserPreferenceState,
   AgentResponse,
@@ -6,6 +7,7 @@ import type {
 } from "@/types/dto/agent";
 
 export type {
+  AnchorPoint,
   RoomItem,
   UserPreferenceState,
   AgentResponse,

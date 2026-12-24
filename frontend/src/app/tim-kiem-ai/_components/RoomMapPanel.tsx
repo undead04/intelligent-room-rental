@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { RoomItem } from "@/app/tim-kiem-ai/types";
+import type { AnchorPoint, RoomItem } from "@/app/tim-kiem-ai/types";
 
 interface RoomMapPanelProps {
   rooms: RoomItem[];
@@ -10,6 +10,7 @@ interface RoomMapPanelProps {
   locationText?: string;
   landmarkLat?: number;
   landmarkLng?: number;
+  anchors?: AnchorPoint[];
 }
 
 import {
@@ -17,6 +18,8 @@ import {
   formatPinDistance,
   extractDistrictOrArea,
   extractStreetOrWard,
+  resolveOriginForRoom,
+  buildGoogleMapsUrls,
 } from "./roomMapUtils";
 
 export { parseDistanceMeters };
@@ -28,9 +31,11 @@ export default function RoomMapPanel({
   locationText,
   landmarkLat,
   landmarkLng,
+  anchors,
 }: RoomMapPanelProps) {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [viewMode, setViewMode] = useState<"visual" | "google">("visual");
+  const [showAnchorsList, setShowAnchorsList] = useState(false);
 
   // Determine dynamic landmark name and category icon
   const landmarkInfo = useMemo(() => {
@@ -125,7 +130,7 @@ export default function RoomMapPanel({
     else if (maxDist <= 3200) scaleMaxMeters = 3500;
     else scaleMaxMeters = Math.ceil(maxDist / 1000) * 1000;
 
-    const rMin = 44;
+    const rMin = 58;
     const rMax = 125;
 
     const m1 = Math.round(scaleMaxMeters * 0.33);
@@ -150,7 +155,7 @@ export default function RoomMapPanel({
 
     const count = rooms.length;
     const { scaleMaxMeters } = radarScale;
-    const rMin = 44;
+    const rMin = 58;
     const rMax = 124;
 
     // 1. Calculate radial distance rSvg for each room
@@ -261,27 +266,130 @@ export default function RoomMapPanel({
     [calculatedPins, selectedRoom]
   );
 
-  // Google Maps external URL and embed URL for the selected room
-  const googleUrls = useMemo(() => {
-    let query = "";
-    if (selectedRoom) {
-      if (typeof selectedRoom.lat === "number" && typeof selectedRoom.lng === "number") {
-        query = `${selectedRoom.lat},${selectedRoom.lng}`;
-      } else {
-        query = `${selectedRoom.address}, TP. Hồ Chí Minh`;
+  // Tính điểm xuất phát thực tế cho phòng đang chọn (ưu tiên ga/anchor gần nhất -> landmark)
+  const activeOrigin = useMemo(
+    () =>
+      resolveOriginForRoom({
+        nearestAnchorName: selectedRoom?.nearest_anchor,
+        anchors,
+        roomLat: selectedRoom?.lat,
+        roomLng: selectedRoom?.lng,
+        landmarkLat,
+        landmarkLng,
+        locationText,
+        landmarkLabel: landmarkInfo.shortName,
+      }),
+    [
+      selectedRoom?.nearest_anchor,
+      selectedRoom?.lat,
+      selectedRoom?.lng,
+      anchors,
+      landmarkLat,
+      landmarkLng,
+      locationText,
+      landmarkInfo.shortName,
+    ]
+  );
+
+  // Chiếu toàn bộ các điểm mốc (anchors) khi tìm đa điểm/tuyến Metro lên bản đồ trực quan
+  const calculatedAnchors = useMemo(() => {
+    if (!anchors || anchors.length <= 1) return [];
+
+    const centerLat =
+      typeof activeOrigin?.lat === "number"
+        ? activeOrigin.lat
+        : typeof landmarkLat === "number"
+          ? landmarkLat
+          : anchors[0].lat;
+    const centerLng =
+      typeof activeOrigin?.lng === "number"
+        ? activeOrigin.lng
+        : typeof landmarkLng === "number"
+          ? landmarkLng
+          : anchors[0].lng;
+    const centerLabel = (activeOrigin?.isNearestAnchor ? activeOrigin.label : "").toLowerCase().trim();
+
+    const cosLat = Math.cos((centerLat * Math.PI) / 180);
+    const items = anchors.map((a, idx) => {
+      const dLat = a.lat - centerLat;
+      const dLng = (a.lng - centerLng) * cosLat;
+      const rawDist = Math.hypot(dLat, dLng);
+      const isCenter =
+        (centerLabel && a.name.toLowerCase().trim() === centerLabel) || rawDist < 0.0008;
+      const angle = rawDist > 0.0001 ? Math.atan2(-dLat, dLng) : (idx * 2 * Math.PI) / anchors.length;
+      return { anchor: a, idx, rawDist, isCenter, angle };
+    });
+
+    const maxDist = Math.max(...items.map((it) => it.rawDist), 0.005);
+    const nonCenter = items.filter((it) => !it.isCenter);
+
+    // Đẩy nhẹ góc nếu 2 ga phụ quá gần nhau về hướng
+    for (let iter = 0; iter < 4; iter++) {
+      for (let i = 0; i < nonCenter.length; i++) {
+        for (let j = i + 1; j < nonCenter.length; j++) {
+          let diff = nonCenter[j].angle - nonCenter[i].angle;
+          while (diff > Math.PI) diff -= 2 * Math.PI;
+          while (diff < -Math.PI) diff += 2 * Math.PI;
+          if (Math.abs(diff) < 0.34) {
+            const push = (0.34 - Math.abs(diff)) / 2 + 0.04;
+            const sign = diff >= 0 ? 1 : -1;
+            nonCenter[i].angle -= sign * push;
+            nonCenter[j].angle += sign * push;
+          }
+        }
       }
-    } else if (locationText) {
-      query = `${locationText}, TP. Hồ Chí Minh`;
-    } else {
-      query = "Đại học Công nghệ Thông tin ĐHQG TP.HCM";
     }
 
-    const encoded = encodeURIComponent(query);
-    return {
-      embed: `https://maps.google.com/maps?q=${encoded}&z=16&hl=vi&output=embed`,
-      external: `https://www.google.com/maps/search/?api=1&query=${encoded}`,
-    };
-  }, [selectedRoom, locationText]);
+    return items.map((it) => {
+      if (it.isCenter) {
+        return {
+          ...it.anchor,
+          isCenter: true,
+          xSvg: 300,
+          ySvg: 160,
+          leftPercent: 50,
+          topPercent: 50,
+          shortLabel: it.anchor.name,
+        };
+      }
+      const rSvg = 78 + (it.rawDist / maxDist) * 44; // [78..122] để mọi điểm mốc nằm gọn trong khung
+      const xSvg = Math.min(542, Math.max(58, 300 + rSvg * Math.cos(it.angle)));
+      const ySvg = Math.min(268, Math.max(46, 160 + rSvg * Math.sin(it.angle)));
+      const shortLabel =
+        it.anchor.name.length > 18 ? `${it.anchor.name.slice(0, 17)}…` : it.anchor.name;
+      return {
+        ...it.anchor,
+        isCenter: false,
+        xSvg,
+        ySvg,
+        leftPercent: (xSvg / 600) * 100,
+        topPercent: (ySvg / 320) * 100,
+        shortLabel,
+      };
+    });
+  }, [anchors, activeOrigin?.lat, activeOrigin?.lng, activeOrigin?.label, activeOrigin?.isNearestAnchor, landmarkLat, landmarkLng]);
+
+  // Google Maps external URL and embed URL (mặc định xe máy / driving A -> B)
+  const googleUrls = useMemo(() => {
+    let destination = "";
+    if (selectedRoom) {
+      if (typeof selectedRoom.lat === "number" && typeof selectedRoom.lng === "number") {
+        destination = `${selectedRoom.lat},${selectedRoom.lng}`;
+      } else {
+        destination = `${selectedRoom.address}, TP. Hồ Chí Minh`;
+      }
+    } else if (locationText) {
+      destination = `${locationText}, TP. Hồ Chí Minh`;
+    } else {
+      destination = "Đại học Công nghệ Thông tin ĐHQG TP.HCM";
+    }
+
+    return buildGoogleMapsUrls({
+      originQuery: selectedRoom ? activeOrigin?.query : null,
+      destinationQuery: destination,
+      travelMode: "driving",
+    });
+  }, [selectedRoom, locationText, activeOrigin]);
 
   return (
     <div className="bg-white rounded-2xl border border-[#D8E4DF] shadow-[0_2px_12px_rgba(15,95,74,0.04)] flex flex-col h-full overflow-hidden">
@@ -324,10 +432,20 @@ export default function RoomMapPanel({
             target="_blank"
             rel="noopener noreferrer"
             className="w-7 h-7 rounded-lg text-[#0F5F4A] hover:text-white bg-[#FAF8F4] hover:bg-[#0F5F4A] border border-[#D8E4DF] hover:border-[#0F5F4A] transition flex items-center justify-center shrink-0"
-            title="Mở vị trí trên Google Maps"
-            aria-label="Mở vị trí trên Google Maps"
+            title={
+              googleUrls.hasDirections && activeOrigin
+                ? `Mở chỉ đường từ ${activeOrigin.label} trên Google Maps`
+                : "Mở vị trí trên Google Maps"
+            }
+            aria-label={
+              googleUrls.hasDirections
+                ? "Mở chỉ đường trên Google Maps"
+                : "Mở vị trí trên Google Maps"
+            }
           >
-            <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+            <span className="material-symbols-outlined text-[14px]">
+              {googleUrls.hasDirections ? "directions" : "open_in_new"}
+            </span>
           </a>
         </div>
       </div>
@@ -520,6 +638,20 @@ export default function RoomMapPanel({
               {`~ ${radarScale.ring3.label}`}
             </text>
 
+            {/* Corridor / Multi-anchor polyline connecting all stops */}
+            {calculatedAnchors.length > 1 && (
+              <polyline
+                points={calculatedAnchors.map((a) => `${a.xSvg},${a.ySvg}`).join(" ")}
+                fill="none"
+                stroke="#0F5F4A"
+                strokeWidth="1.8"
+                strokeDasharray="3,4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.38"
+              />
+            )}
+
             {/* Active Route Line from Center Landmark (300, 160) to Selected Room Pin */}
             {activePin && (
               <g>
@@ -540,7 +672,7 @@ export default function RoomMapPanel({
                   fill="rgba(255, 107, 74, 0.18)"
                 />
                 {/* Route distance indicator badge placed past center landmark pill */}
-                {(activePin.pinDistText || activePin.distance) && activePin.rSvg >= 52 && (
+                {(activePin.pinDistText || activePin.distance) && activePin.rSvg >= 60 && (
                   <g
                     transform={`translate(${
                       300 + ((activePin.leftPercent / 100) * 600 - 300) * 0.62
@@ -580,12 +712,39 @@ export default function RoomMapPanel({
             style={{ transform: `scale(${zoomLevel})` }}
           >
             <div className="w-9 h-9 rounded-full bg-[#0F5F4A] text-white flex items-center justify-center shadow-lg border-2 border-white ring-4 ring-[#0F5F4A]/15">
-              <span className="material-symbols-outlined text-[18px]">{landmarkInfo.icon}</span>
+              <span className="material-symbols-outlined text-[18px]">
+                {activeOrigin?.isNearestAnchor ? "train" : landmarkInfo.icon}
+              </span>
             </div>
-            <span className="mt-1 px-2 py-0.5 bg-[#004635] text-white text-[9.5px] font-extrabold rounded-full shadow-xs tracking-wide max-w-[130px] truncate text-center">
-              {landmarkInfo.shortName}
+            <span className="mt-1 px-2 py-0.5 bg-[#004635] text-white text-[9.5px] font-extrabold rounded-full shadow-xs tracking-wide max-w-[140px] truncate text-center">
+              {activeOrigin?.isNearestAnchor && selectedRoom?.nearest_anchor
+                ? selectedRoom.nearest_anchor
+                : landmarkInfo.shortName}
             </span>
           </div>
+
+          {/* Secondary Multi-anchor Markers (tuyến Metro / nhiều điểm mốc) */}
+          {calculatedAnchors
+            .filter((a) => !a.isCenter)
+            .map((a, idx) => (
+              <div
+                key={`anchor-${a.name}-${idx}`}
+                style={{
+                  top: `${a.topPercent}%`,
+                  left: `${a.leftPercent}%`,
+                  transform: `translate(-50%, -50%) scale(${zoomLevel})`,
+                }}
+                className="pointer-events-none absolute z-15 flex flex-col items-center"
+                title={a.name}
+              >
+                <div className="w-4.5 h-4.5 rounded-full bg-white text-[#0F5F4A] border-[1.5px] border-[#0F5F4A] shadow-xs flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[10px]">train</span>
+                </div>
+                <span className="mt-0.5 px-1.5 py-[1px] rounded-full bg-white/90 text-[#0F5F4A] border border-[#0F5F4A]/20 text-[8.5px] font-bold leading-tight whitespace-nowrap shadow-2xs max-w-[92px] truncate">
+                  {a.shortLabel}
+                </span>
+              </div>
+            ))}
 
           {/* Room Pin Teardrop Markers (Google Maps style) */}
           {calculatedPins.map((room) => {
@@ -603,7 +762,7 @@ export default function RoomMapPanel({
                   ? "z-30 drop-shadow-[0_4px_10px_rgba(234,179,8,0.55)]"
                   : "hover:scale-115 drop-shadow-md"
                   }`}
-                title={`${room.rankText}: ${room.title} | ${room.price} | Cách ${landmarkInfo.shortName}: ${room.distance}`}
+                title={`${room.rankText}: ${room.title} | ${room.price} | Cách ${room.nearest_anchor || landmarkInfo.shortName}: ${room.distance}`}
               >
                 <svg
                   width={isSelected ? "30" : "26"}
@@ -657,6 +816,67 @@ export default function RoomMapPanel({
             </button>
           </div>
 
+          {/* Multi-anchor toggle button & popover list */}
+          {anchors && anchors.length > 1 && (
+            <div className="absolute left-2.5 bottom-2.5 z-30">
+              {showAnchorsList && (
+                <div className="mb-1.5 w-52 max-h-36 overflow-y-auto rounded-xl bg-white/95 backdrop-blur-xs border border-[#D8E4DF] shadow-md p-2 text-[10.5px]">
+                  <div className="flex items-center justify-between mb-1 pb-1 border-b border-[#E8E4DC]">
+                    <span className="font-bold text-[#0F5F4A]">
+                      Danh sách {anchors.length} điểm mốc
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAnchorsList(false)}
+                      className="text-[#6F7974] hover:text-[#121E1A] cursor-pointer"
+                      aria-label="Đóng danh sách điểm mốc"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">close</span>
+                    </button>
+                  </div>
+                  <ol className="space-y-1">
+                    {anchors.map((a, idx) => {
+                      const isNearest =
+                        activeOrigin?.isNearestAnchor &&
+                        activeOrigin.label.toLowerCase().trim() === a.name.toLowerCase().trim();
+                      return (
+                        <li
+                          key={`${a.name}-${idx}`}
+                          className={`flex items-start gap-1.5 rounded-md px-1.5 py-0.5 ${
+                            isNearest
+                              ? "bg-[#E9F7F0] text-[#0F5F4A] font-bold"
+                              : "text-[#3F4944]"
+                          }`}
+                        >
+                          <span className="shrink-0 font-semibold text-[#6F7974]">{idx + 1}.</span>
+                          <span className="truncate" title={a.name}>
+                            {a.name}
+                          </span>
+                          {isNearest && (
+                            <span className="ml-auto shrink-0 text-[9px] text-[#0F5F4A]">Gần nhất</span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAnchorsList((v) => !v)}
+                className="flex items-center gap-1 rounded-full bg-white/95 hover:bg-[#E9F7F0] px-2 py-0.5 text-[10px] font-semibold text-[#0F5F4A] shadow-xs border border-[#D8E4DF] transition cursor-pointer"
+                title="Xem toàn bộ danh sách điểm mốc"
+                aria-expanded={showAnchorsList}
+              >
+                <span className="material-symbols-outlined text-[12px]">hub</span>
+                <span>{anchors.length} điểm mốc</span>
+                <span className="material-symbols-outlined text-[12px]">
+                  {showAnchorsList ? "expand_more" : "expand_less"}
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* Re-center Button */}
           <div className="absolute right-2.5 bottom-2.5 z-20 bg-white rounded-lg shadow-sm border border-[#E8E4DC]">
             <button
@@ -669,10 +889,15 @@ export default function RoomMapPanel({
           </div>
         </div>
       ) : (
-        /* Google Maps Live Iframe Mode */
+        /* Google Maps Live Directions Iframe Mode (mặc định xe máy / driving, full khung) */
         <div className="flex-1 relative bg-[#E2E8F0] min-h-0 overflow-hidden">
           <iframe
-            title="Google Maps Location"
+            key={googleUrls.embed}
+            title={
+              googleUrls.hasDirections && activeOrigin
+                ? `Chỉ đường xe máy từ ${activeOrigin.label} đến phòng`
+                : "Google Maps Location"
+            }
             src={googleUrls.embed}
             className="w-full h-full border-0"
             loading="lazy"

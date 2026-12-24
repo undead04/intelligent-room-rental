@@ -172,6 +172,7 @@ export default function AIChatWorkspacePage() {
                 locationText={preferences?.location_text}
                 landmarkLat={preferences?.lat}
                 landmarkLng={preferences?.lng}
+                anchors={preferences?.anchors}
                 onSelectRoom={setSelectedRoomId}
               />
             </div>

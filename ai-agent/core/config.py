@@ -42,6 +42,11 @@ HTTP_MAX_RETRIES = 1
 HTTP_RETRY_BACKOFF_SECONDS = 0.25
 RESOLVE_LOCATION_MAX_RETRIES = 2
 
+DEFAULT_OSRM_BASE_URL = "https://router.project-osrm.org"
+DEFAULT_OSRM_TIMEOUT = 2.5
+OSRM_CACHE_TTL_SECONDS = 3600
+OSRM_CACHE_MAX_SIZE = 2048
+
 
 class Settings(BaseModel):
     """Pydantic Configuration Settings cho Homigo AI Agent."""
@@ -66,6 +71,18 @@ class Settings(BaseModel):
         description="URL cơ sở của Backend FastAPI",
     )
     search_room_timeout: float = Field(default=20.0, description="Timeout HTTP gọi Backend (giây)")
+    enable_road_distance: bool = Field(
+        default=True,
+        description="Bật tính khoảng cách đường bộ tầng 2 (OSRM) cho Top K phòng",
+    )
+    osrm_base_url: str = Field(
+        default=DEFAULT_OSRM_BASE_URL,
+        description="Base URL của OSRM routing server",
+    )
+    osrm_timeout: float = Field(
+        default=DEFAULT_OSRM_TIMEOUT,
+        description="Timeout HTTP gọi OSRM Table API (giây)",
+    )
     llm_timeout: float = Field(default=60.0, description="Timeout gọi LLM (giây)")
     llm_max_retries: int = Field(default=1, description="Số lần retry khi gọi LLM gặp sự cố")
     host: str = Field(default="127.0.0.1", description="Host khởi chạy Uvicorn")
@@ -95,6 +112,16 @@ def get_runtime_settings() -> Settings:
         "true",
         "yes",
     )
+    enable_road_dist = os.getenv("ENABLE_ROAD_DISTANCE", "true").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
+    osrm_base = os.getenv("OSRM_BASE_URL", DEFAULT_OSRM_BASE_URL).strip().rstrip("/") or DEFAULT_OSRM_BASE_URL
+    try:
+        osrm_timeout = float(os.getenv("OSRM_TIMEOUT", str(DEFAULT_OSRM_TIMEOUT)))
+    except ValueError:
+        osrm_timeout = DEFAULT_OSRM_TIMEOUT
     return Settings(
         api_key=os.getenv("OPENAI_API_KEY", "").strip(),
         model_name=os.getenv("MODEL_NAME", "").strip() or "gpt-4o-mini",
@@ -104,6 +131,9 @@ def get_runtime_settings() -> Settings:
         gemini_base_url=os.getenv("GEMINI_BASE_URL", "").strip() or DEFAULT_GEMINI_BASE_URL,
         search_room_api_base=os.getenv("SEARCH_ROOM_API_BASE", "http://localhost:8000/api/v1").rstrip("/"),
         search_room_timeout=float(os.getenv("SEARCH_ROOM_TIMEOUT", "20.0")),
+        enable_road_distance=enable_road_dist,
+        osrm_base_url=osrm_base,
+        osrm_timeout=osrm_timeout,
         llm_timeout=float(os.getenv("LLM_TIMEOUT", "60.0")),
         llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
         host=os.getenv("HOST", "127.0.0.1"),

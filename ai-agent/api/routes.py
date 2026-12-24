@@ -200,6 +200,21 @@ def get_session_rooms_page(
         raise HTTPException(status_code=400, detail="session_id không được để trống.")
     session = SESSION_STORE.get_or_create_session(clean_sid)
     rooms, eff_page, eff_size, total_rooms, total_pages = SESSION_STORE.switch_page(session, page, page_size)
+    enrich_fn = getattr(DEPS, "enrich_road_distance", None)
+    pref = getattr(session, "preferences", None)
+    if (
+        rooms
+        and pref is not None
+        and getattr(pref, "has_point", False)
+        and callable(enrich_fn)
+        and any(getattr(r, "distance_source", None) != "road" for r in rooms)
+    ):
+        enriched_rooms = enrich_fn(rooms, pref)
+        by_id = {r.id: r for r in enriched_rooms}
+        with session.lock:
+            session.paged_rooms = [by_id.get(r.id, r) for r in (session.paged_rooms or [])]
+            session.last_rooms = list(enriched_rooms)
+        rooms = list(enriched_rooms)
     return SessionRoomsPageResponse(
         session_id=clean_sid,
         rooms=rooms,

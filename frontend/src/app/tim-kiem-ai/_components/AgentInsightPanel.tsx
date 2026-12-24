@@ -132,7 +132,14 @@ export default function AgentInsightPanel({
                 <span>•</span>
                 <span>
                   <strong>Vị trí / Khoảng cách:</strong>{" "}
-                  <span className="font-semibold text-[#0F172A]">
+                  <span
+                    className="font-semibold text-[#0F172A]"
+                    title={
+                      room.distance_source === "road"
+                        ? "Khoảng cách đường bộ ước tính"
+                        : undefined
+                    }
+                  >
                     {/^\d/.test(room.distance) ? `~ ${room.distance}` : room.distance}
                   </span>
                 </span>

@@ -66,6 +66,36 @@ def nlu_md(results: dict[str, dict]) -> str:
     return md
 
 
+def location_md(res: dict[str, Any]) -> str:
+    """Định dạng báo cáo đánh giá Location (hành chính, địa điểm/retry, corridor, đường bộ OSRM, grounding, state pivot & NLU)."""
+    s = res.get("summary") or {}
+    rows = [
+        ["Tỉ lệ đạt tổng thể (Overall)", fmt_rate(s["overall_pass_rate"])],
+        ["Pipeline tất định (Location + OSRM + Grounding)", fmt_rate(s["pipeline_pass_rate"])],
+    ]
+    if "nlu_pass_rate" in s:
+        rows.append(["NLU Location (--llm)", fmt_rate(s["nlu_pass_rate"])])
+
+    by_cat = res.get("by_category") or {}
+    cat_rows = [[cat, fmt_rate(info)] for cat, info in sorted(by_cat.items())]
+
+    header = (
+        f"### Location Evaluation ({res.get('n_cases', 0)} ca — chế độ `{res.get('mode')}`)\n\n"
+        f"- **Dataset:** `{res.get('dataset_version')}` (digest `{res.get('dataset_digest')}`)\n\n"
+    )
+    parts = [
+        header + _table(rows, ["Chỉ số", "Kết quả"]),
+        "Chi tiết theo nhóm Location:\n\n" + _table(cat_rows, ["Nhóm", "Tỉ lệ đạt"]),
+    ]
+    failed = [c for c in (res.get("cases") or []) if not c.get("passed")]
+    if failed:
+        lines = ["Các ca chưa đạt:"]
+        for c in failed[:12]:
+            lines.append(f"- **{c['case_id']}** (`{c.get('category')}`): {c.get('detail')}")
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
+
+
 def _fmt_pct(val: Any) -> str:
     return "N/A" if val is None else f"{float(val) * 100:.1f}%"
 
@@ -314,6 +344,23 @@ def executive_summary_md(results: dict[str, Any]) -> str:
             "ĐẠT" if ((s.get("detection_overall") or {}).get("rate") or 0) >= 0.98 and (s.get("clean_false_positive") or {}).get("rate") == 0.0 else "CẦN XEM",
         ])
 
+    if "location" in results:
+        loc = results["location"]
+        ls = loc.get("summary") or {}
+        overall_rate = (ls.get("overall_pass_rate") or {}).get("rate")
+        pipe_rate = (ls.get("pipeline_pass_rate") or {}).get("rate")
+        nlu_txt = (
+            f" · NLU {_fmt_pct((ls.get('nlu_pass_rate') or {}).get('rate'))}"
+            if "nlu_pass_rate" in ls
+            else ""
+        )
+        rows.append([
+            f"1. Location Eval ({loc.get('mode', 'pipeline_only')})",
+            f"{loc.get('n_cases', 0)} ca",
+            f"Tổng {_fmt_pct(overall_rate)} · Pipeline {_fmt_pct(pipe_rate)}{nlu_txt}",
+            "ĐẠT" if (overall_rate or 0) >= 0.90 else "CẦN XEM",
+        ])
+
     if "nlu" in results:
         nlu_map = results["nlu"]
         first_name = list(nlu_map)[0] if nlu_map else ""
@@ -412,6 +459,8 @@ def build_report(results: dict[str, Any]) -> str:
         tier1.append(guardrail_md(results["guardrail"]))
     if "grounding" in results:
         tier1.append(grounding_md(results["grounding"]))
+    if "location" in results:
+        tier1.append(location_md(results["location"]))
     if "nlu" in results:
         tier1.append(nlu_md(results["nlu"]))
     if tier1:

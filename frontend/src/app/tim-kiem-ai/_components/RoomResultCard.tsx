@@ -92,10 +92,23 @@ export default function RoomResultCard({ room, isSelected, onSelect }: RoomResul
             </p>
 
             {
-              room.distance && (<div className="text-[11px] font-semibold text-[#0F5F4A] mt-0.5 flex items-center gap-1">
-                <span className="material-symbols-outlined text-[13px] shrink-0">near_me</span>
-                <span className="truncate">{room.distance}</span>
-              </div>)
+              room.distance && (
+                <div
+                  className="text-[11px] font-semibold text-[#0F5F4A] mt-0.5 flex items-center gap-1"
+                  title={
+                    room.distance_source === "road"
+                      ? "Khoảng cách đường bộ ước tính"
+                      : undefined
+                  }
+                >
+                  <span className="material-symbols-outlined text-[13px] shrink-0">near_me</span>
+                  <span className="truncate">
+                    {room.nearest_anchor
+                      ? `Cách ${room.nearest_anchor} ${room.distance}`
+                      : room.distance}
+                  </span>
+                </div>
+              )
             }
           </div>
 

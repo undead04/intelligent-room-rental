@@ -1,7 +1,14 @@
+export interface AnchorPoint {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
 export interface UserPreferenceState {
   location_text?: string;
   lat?: number;
   lng?: number;
+  anchors?: AnchorPoint[];
   city_id?: number;
   district_id?: number;
   ward_id?: number;
@@ -26,6 +33,10 @@ export interface RoomItem {
   priceNum: number;
   address: string;
   distance: string;
+  nearest_anchor?: string;
+  road_distance_km?: number;
+  travel_time_min?: number;
+  distance_source?: "road" | "straight";
   photoCount: number;
   image: string;
   tags: string[];

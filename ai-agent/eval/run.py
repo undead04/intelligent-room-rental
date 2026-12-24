@@ -24,7 +24,7 @@ from eval import report
 from eval.datasets.agent_eval_set import AGENT_EVAL_CASES
 from eval.datasets.scenarios import SCENARIOS
 from eval.stability_and_regression import compare_regression, run_repeated_eval
-from eval.suites import e2e, grounding, guardrail, nlu, skills as skills_suite
+from eval.suites import e2e, grounding, guardrail, location as location_suite, nlu, skills as skills_suite
 from graph import default_deps
 
 if sys.platform.startswith("win"):
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
         "suites",
         nargs="*",
         default=["guardrail", "grounding"],
-        choices=["all", "guardrail", "grounding", "nlu", "e2e", "ablation", "agent_eval", "skills"],
+        choices=["all", "guardrail", "grounding", "location", "nlu", "e2e", "ablation", "agent_eval", "skills"],
     )
     ap.add_argument("--llm", action="store_true", help="Chạy các bộ đo cần LLM thật (nlu, agent_eval, skills)")
     ap.add_argument("--with-e2e", action="store_true", help="Khi chạy 'all', bao gồm thêm kịch bản e2e trên hệ thống thật")
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     selected: set[str] = set(args.suites)
     if "all" in selected:
         selected.discard("all")
-        selected.update({"guardrail", "grounding", "agent_eval", "skills"})
+        selected.update({"guardrail", "grounding", "location", "agent_eval", "skills"})
         if args.llm:
             selected.add("nlu")
         if args.with_e2e:
@@ -73,6 +73,13 @@ def main(argv: list[str] | None = None) -> int:
         results["guardrail"] = guardrail.run()
     if "grounding" in selected:
         results["grounding"] = grounding.run(args.seed)
+    if "location" in selected:
+        picked_ids = {s.strip() for s in args.scenarios.split(",") if s.strip()} if args.scenarios else set()
+        results["location"] = location_suite.run(
+            use_real_llm=args.llm,
+            case_ids=picked_ids or None,
+            pacing=args.pacing,
+        )
     if "nlu" in selected:
         if args.llm:
             model = get_llm(temperature=LLM_NLU_TEMPERATURE)
