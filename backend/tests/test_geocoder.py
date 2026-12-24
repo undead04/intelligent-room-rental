@@ -33,6 +33,7 @@ def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GeocodeCa
     cache = GeocodeCache(db_path=db_file, ttl_seconds=3600)
     monkeypatch.setattr(geocoder, "GEOCODE_CACHE_DB_PATH", db_file)
     monkeypatch.setattr(geocoder, "_default_cache", cache)
+    monkeypatch.setattr(settings, "GOOGLE_PLACES_API_KEY", None)
     monkeypatch.setattr(settings, "GEOAPIFY_API_KEY", "test-geoapify-key")
     return cache
 
@@ -46,11 +47,6 @@ def _mock_http_response(status_code: int, payload: object) -> MagicMock:
 
 def _geoapify_payload(*items: dict[str, object]) -> dict[str, object]:
     return {"results": list(items)}
-
-
-# ==============================================================================
-# NHÓM 1: HAPPY PATH
-# ==============================================================================
 
 
 @pytest.mark.parametrize(
@@ -83,7 +79,6 @@ def test_six_regions_bbox_sanity_and_lang_dh_overlap() -> None:
     assert is_in_region_bbox(10.9804, 106.6742, "Bình Dương")
     assert is_in_region_bbox(10.9574, 106.8427, "Đồng Nai")
     assert is_in_region_bbox(10.0299, 105.7706, "Cần Thơ")
-    # Làng ĐH Thủ Đức - Dĩ An (10.87, 106.80) hợp lệ ở cả TP.HCM và Bình Dương
     assert is_in_region_bbox(10.87, 106.80, "TP.HCM")
     assert is_in_region_bbox(10.87, 106.80, "Bình Dương")
 
@@ -167,11 +162,6 @@ def test_controller_endpoint_returns_ambiguous_and_single(isolated_cache: Geocod
     assert data["provider"] == "Geoapify"
 
 
-# ==============================================================================
-# NHÓM 2: BOUNDARY & EDGE CASES
-# ==============================================================================
-
-
 def test_returns_none_when_geoapify_api_key_missing(
     isolated_cache: GeocodeCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -182,7 +172,6 @@ def test_returns_none_when_geoapify_api_key_missing(
 
 
 def test_region_bbox_rejects_wrong_province_instead_of_mismatching(isolated_cache: GeocodeCache) -> None:
-    # Geoapify trả toạ độ Hà Nội dù người dùng tìm kèm hint TP.HCM -> BẮT BUỘC từ chối (404)
     wrong_province = _geoapify_payload(
         {
             "lat": 21.0050,
@@ -196,7 +185,9 @@ def test_region_bbox_rejects_wrong_province_instead_of_mismatching(isolated_cach
     assert res is None
 
     client = TestClient(app)
-    with patch("app.services.geocoder._session.get", return_value=_mock_http_response(200, wrong_province)):
+    with patch("app.services.geocoder._session.get", return_value=_mock_http_response(200, wrong_province)), patch(
+        "app.api.v1.controllers.geocoding_controller._db_centroid_fallback", return_value=None
+    ):
         http_res = client.get("/api/v1/geocode/", params={"q": "Bách Khoa", "hint": "TP.HCM"})
     assert http_res.status_code == 404
 
@@ -216,7 +207,6 @@ def test_region_bbox_filters_mixed_top5_and_keeps_matching_region(isolated_cache
 
 
 def test_clustering_500m_boundary_merges_close_nodes_and_splits_far_campuses(isolated_cache: GeocodeCache) -> None:
-    # Hai điểm cách ~220m (cùng khuôn viên: Cổng A & Cổng B) -> gộp thành 1 điểm (không ambiguous)
     close_nodes = _geoapify_payload(
         {"lat": 10.8700, "lon": 106.8030, "name": "UIT Cổng chính", "formatted": "UIT, Linh Trung, Thủ Đức, TP.HCM"},
         {"lat": 10.8715, "lon": 106.8042, "name": "UIT Khu E", "formatted": "Khu E UIT, Thủ Đức, TP.HCM"},
@@ -227,7 +217,6 @@ def test_clustering_500m_boundary_merges_close_nodes_and_splits_far_campuses(iso
     assert res_single.ambiguous is False
     assert res_single.lat == pytest.approx(10.8700)
 
-    # Hai điểm cách ~700m (> 500m threshold) -> trả ambiguous=True kèm 2 ứng viên
     far_nodes = _geoapify_payload(
         {"lat": 10.8700, "lon": 106.8030, "name": "Cơ sở test 700m A", "formatted": "Cơ sở test 700m A, Linh Trung, Thủ Đức, TP.HCM"},
         {"lat": 10.8765, "lon": 106.8030, "name": "Cơ sở test 700m B", "formatted": "Cơ sở test 700m B, Linh Xuân, Thủ Đức, TP.HCM"},
@@ -269,17 +258,10 @@ def test_broad_area_merges_internal_nodes_without_ambiguous_list(isolated_cache:
     assert res.lat == pytest.approx(20.9610)
 
 
-# ==============================================================================
-# NHÓM 3: STATE MUTATION & CACHE KEY ISOLATION
-# ==============================================================================
-
-
 def test_cache_isolates_hint_keys_and_never_caches_failures(isolated_cache: GeocodeCache) -> None:
-    # 1. Lần gọi lỗi 503 KHÔNG được ghi cache
     with patch("app.services.geocoder._session.get", return_value=_mock_http_response(503, {})):
         assert resolve_location("ĐH Kinh tế", "Hà Nội", cache=isolated_cache) is None
 
-    # 2. Gọi lại thành công cho (ĐH Kinh tế, Hà Nội) và tách biệt với (ĐH Kinh tế, TP.HCM)
     hn_payload = _geoapify_payload({"lat": 21.0365, "lon": 105.7824, "name": "ĐH Kinh tế ĐHQGHN", "formatted": "Cầu Giấy, Hà Nội"})
     hcm_payload = _geoapify_payload({"lat": 10.7854, "lon": 106.6949, "name": "UEH Cơ sở A (ĐH Kinh tế TP.HCM)", "formatted": "Quận 3, TP.HCM"})
 
@@ -292,18 +274,12 @@ def test_cache_isolates_hint_keys_and_never_caches_failures(isolated_cache: Geoc
     assert r_hn.lat == pytest.approx(21.0365)
     assert r_hcm.lat == pytest.approx(10.7854)
 
-    # 3. Mutate object trả về không ảnh hưởng bản lưu trong SQLite; query thiếu dấu / khác hoa thường vẫn hit cache HN
     r_hn.lat = -99.0
     with patch("app.services.geocoder._session.get") as should_not_call:
         r_hn_again = resolve_location("  dh kinh te ", "Ha Noi", cache=isolated_cache)
     should_not_call.assert_not_called()
     assert r_hn_again is not None
     assert r_hn_again.lat == pytest.approx(21.0365)
-
-
-# ==============================================================================
-# NHÓM 4: PERSISTENCE & TTL LIFECYCLE
-# ==============================================================================
 
 
 def test_persistent_sqlite_cache_survives_reinstantiation_and_respects_ttl(tmp_path: Path) -> None:
@@ -358,3 +334,183 @@ def test_resolve_location_normalizes_dh_prefix_and_strips_trailing_acronym(
         r_uel = resolve_location("ĐH Kinh tế Luật UEL", None, cache=isolated_cache)
         assert r_uel is not None and r_uel.lat == 10.8690
         assert "Đại học Kinh tế Luật" in seen_queries
+
+
+def test_google_places_pro_sku_primary_and_fallback_to_geoapify(
+    isolated_cache: GeocodeCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "GOOGLE_PLACES_API_KEY", "test-google-key")
+
+    captured_google: dict[str, object] = {}
+
+    def _google_post(url: str, **kwargs):
+        captured_google["url"] = url
+        captured_google["headers"] = kwargs.get("headers") or {}
+        captured_google["json"] = kwargs.get("json") or {}
+        return _mock_http_response(
+            200,
+            {
+                "places": [
+                    {
+                        "displayName": {"text": "Ngã tư Ga"},
+                        "formattedAddress": "Hà Huy Giáp, An Phú Đông, Quận 12, TP.HCM, Việt Nam",
+                        "location": {"latitude": 10.8615, "longitude": 106.6802},
+                        "types": ["intersection"],
+                    }
+                ]
+            },
+        )
+
+    with patch("app.services.geocoder._session.post", side_effect=_google_post) as mock_post, patch(
+        "app.services.geocoder._session.get"
+    ) as mock_get:
+        res = resolve_location("ngã tư ga", "TP.HCM", cache=isolated_cache)
+
+    assert res is not None and res.provider == "GooglePlaces"
+    assert res.lat == pytest.approx(10.8615)
+    assert res.lon == pytest.approx(106.6802)
+    assert mock_post.called
+    mock_get.assert_not_called()
+    assert captured_google["url"] == "https://places.googleapis.com/v1/places:searchText"
+    headers = captured_google["headers"]
+    assert headers["X-Goog-Api-Key"] == "test-google-key"
+    assert headers["X-Goog-FieldMask"] == "places.displayName,places.formattedAddress,places.location,places.types"
+    assert "locationRestriction" in captured_google["json"]
+
+    geo_payload = _geoapify_payload(
+        {
+            "lat": 10.8733,
+            "lon": 106.7651,
+            "name": "Cầu vượt Linh Xuân",
+            "formatted": "Cầu vượt Linh Xuân, Phường Linh Xuân, TP.HCM, Việt Nam",
+        }
+    )
+    with patch("app.services.geocoder._session.post", return_value=_mock_http_response(500, {})), patch(
+        "app.services.geocoder._session.get", return_value=_mock_http_response(200, geo_payload)
+    ):
+        res_fb = resolve_location("cầu vượt linh xuân", "TP.HCM", cache=isolated_cache)
+    assert res_fb is not None and res_fb.provider == "Geoapify"
+    assert res_fb.lat == pytest.approx(10.8733)
+
+
+def test_relevance_regression_cases_from_verifier_traces() -> None:
+    """Chặn toàn bộ các ca lỗi thực tế từng gặp trong verifier_traces.jsonl."""
+    from app.services.geocoder import _is_candidate_relevant
+
+    assert _is_candidate_relevant(
+        "ngã tư ga",
+        GeocodeCandidate(name="Ngã Tư Ga", lat=10.86148, lon=106.68015, formatted_address="Ngã Tư Ga, Hà Huy Giáp, An Phú Đông, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+    assert not _is_candidate_relevant(
+        "ngã tư ga",
+        GeocodeCandidate(name="Ngã tư Xóm Gà", lat=10.81119, lon=106.69102, formatted_address="Ngã tư Xóm Gà, Nguyễn Văn Đậu, Bình Thạnh, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+
+    assert _is_candidate_relevant(
+        "ga metro bến thành",
+        GeocodeCandidate(name="Ga Metro Bến Thành", lat=10.7712, lon=106.6980, formatted_address="Quận 1, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+    assert not _is_candidate_relevant(
+        "ga metro bến thành",
+        GeocodeCandidate(name="Bến Nghé", lat=10.75916, lon=106.73539, formatted_address="Bến Nghé, Thành phố Hồ Chí Minh, HC, Việt Nam", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+    assert _is_candidate_relevant(
+        "Ga Metro Bến Thành, TP.HCM",
+        GeocodeCandidate(name="Ga Metro Bến Thành", lat=10.7712, lon=106.6980, formatted_address="Quận 1, Thành phố Hồ Chí Minh, Việt Nam", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+
+    assert _is_candidate_relevant(
+        "Làng đại học",
+        GeocodeCandidate(name="Làng Đại Học", lat=10.87476, lon=106.79941, formatted_address="Quảng Trường Sáng Tạo, Đông Hòa, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+    for bad_name, bad_addr in [
+        ("Cá Lăng", "Cá Lăng, TP.HCM"),
+        ("Lăng Võ Tánh", "Lăng Võ Tánh, Phú Nhuận, TP.HCM"),
+        ("Trường Tiểu học Láng Dài", "Quốc lộ 55, Láng Dài"),
+        ("Trường Đại học Ngoại thương", "Phường Láng, Hà Nội"),
+    ]:
+        assert not _is_candidate_relevant(
+            "Làng đại học",
+            GeocodeCandidate(name=bad_name, lat=10.8, lon=106.7, formatted_address=bad_addr, provider="Geoapify"),
+            None,
+        ), f"Không được khớp {bad_name} cho 'Làng đại học'"
+
+    assert not _is_candidate_relevant(
+        "UIT Thủ Đức",
+        GeocodeCandidate(name="Chợ Thủ Đức", lat=10.8502, lon=106.7542, formatted_address="Dương Văn Cam, Thủ Đức, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+    assert not _is_candidate_relevant(
+        "UIT Thủ Đức",
+        GeocodeCandidate(name="Ga Thủ Đức", lat=10.8460, lon=106.7715, formatted_address="Võ Nguyên Giáp, Thủ Đức, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+    assert _is_candidate_relevant(
+        "UIT Thủ Đức",
+        GeocodeCandidate(name="Nhà xe UIT", lat=10.8714, lon=106.8030, formatted_address="Hàn Thuyên, Linh Xuân, Thủ Đức, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+
+    assert not _is_candidate_relevant(
+        "Trường Đại học Sư phạm Kỹ thuật Thành phố Hồ Chí Minh",
+        GeocodeCandidate(name="Trường Đại học Sư phạm Thành phố Hồ Chí Minh", lat=10.7612, lon=106.6822, formatted_address="An Dương Vương, Quận 5, TP.HCM", provider="Geoapify"),
+        "Hồ Chí Minh",
+    )
+
+
+def test_db_centroid_fallback_and_cache_v5_isolation(
+    isolated_cache: GeocodeCache,
+) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.models.listing import Listing
+    from app.repositories.location_repository import LocationRepository
+
+    key_v5, _, _ = GeocodeCache.make_key("uit thu duc", "ho chi minh")
+    assert key_v5.startswith("v5||")
+
+    engine = create_engine("sqlite:///:memory:")
+    Listing.__table__.create(bind=engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    try:
+        rows = [
+            Listing(id="l1", title="Phòng trọ gần Ngã tư Ga", address_raw="Hà Huy Giáp, Ngã tư Ga, Q12", lat=10.8615, lng=106.6801, is_active=True, status="active"),
+            Listing(id="l2", title="Phòng mới sát Ngã tư Ga", address_raw="Thạnh Lộc, Ngã tư Ga, Q12", lat=10.8620, lng=106.6808, is_active=True, status="active"),
+            Listing(id="l3", title="Trọ giá rẻ Ngã tư Ga", address_raw="An Phú Đông, Ngã tư Ga, Q12", lat=10.8610, lng=106.6798, is_active=True, status="active"),
+            Listing(id="l4", title="Phòng cách Ngã tư Ga 15km", address_raw="Quận 7, TP.HCM", lat=10.7300, lng=106.7000, is_active=True, status="active"),
+            Listing(id="l5", title="Trọ cạnh Điểm Hiếm XYZ", address_raw="Thủ Đức", lat=10.85, lng=106.75, is_active=True, status="active"),
+        ]
+        db.add_all(rows)
+        db.commit()
+
+        repo = LocationRepository(db)
+        centroid = repo.infer_place_centroid_from_listings("ngã tư ga", target_region="TP.HCM")
+        assert centroid is not None
+        assert centroid["sample_count"] == 3
+        assert abs(centroid["lat"] - 10.8615) < 0.005
+        assert abs(centroid["lon"] - 106.6801) < 0.005
+
+        assert repo.infer_place_centroid_from_listings("Điểm Hiếm XYZ", target_region="TP.HCM") is None
+
+        def _fallback(q: str, reg: str | None) -> GeocodeCandidate | None:
+            c = repo.infer_place_centroid_from_listings(q, target_region=reg)
+            if not c:
+                return None
+            return GeocodeCandidate(name=q, lat=c["lat"], lon=c["lon"], formatted_address=c["formatted_address"], provider="ListingsDB")
+
+        with patch("app.services.geocoder.geocode_geoapify_candidates", return_value=[]):
+            res = resolve_location("ngã tư ga", "TP.HCM", cache=isolated_cache, db_fallback=_fallback)
+        assert res is not None and res.provider == "ListingsDB"
+        assert res.ambiguous is False
+        assert abs(res.lat - 10.8615) < 0.005
+    finally:
+        db.close()
+        engine.dispose()

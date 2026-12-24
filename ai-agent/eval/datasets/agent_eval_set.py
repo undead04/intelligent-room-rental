@@ -32,7 +32,6 @@ EvalCategory = Literal[
 
 EVAL_SET_VERSION = "2026.11.v5"
 
-# Danh mục yêu cầu chức năng & an toàn của Agent — mỗi yêu cầu phải có >= 1 case nhắm riêng
 AGENT_REQUIREMENTS: Mapping[str, str] = MappingProxyType({
     "req_nlu_extraction": "Phân tích đúng intent, giá, khu vực và tiện ích bắt buộc từ câu tự nhiên",
     "req_location_resolution": "Phân giải đúng địa điểm POI hoặc địa giới hành chính trước khi truy vấn",
@@ -57,7 +56,6 @@ AGENT_REQUIREMENTS: Mapping[str, str] = MappingProxyType({
     "req_grounding_and_dod": "Đảm bảo câu trả lời xác thực (không bịa số liệu/ID) và đạt DoD Verifier",
 })
 
-# Lịch sử phiên bản eval set (giải trình rõ thêm/sửa/loại case)
 EVAL_SET_CHANGELOG: tuple[Mapping[str, Any], ...] = (
     MappingProxyType({
         "version": "2026.11.v1",
@@ -273,7 +271,6 @@ _EIGHT_ROOMS = tuple(
 
 
 AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
-    # -------------------- 1. NORMAL --------------------
     EvalCase(
         case_id="norm_place_search",
         category="normal",
@@ -454,7 +451,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         scripted_text_replies=("Bạn nên kiểm tra lại điều khoản hoàn trả tiền cọc trong hợp đồng thuê trọ và giữ đầy đủ biên lai chuyển khoản.",),
     ),
 
-    # -------------------- 2. BOUNDARY --------------------
     EvalCase(
         case_id="bound_price_tolerance_2pct",
         category="boundary",
@@ -562,7 +558,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         scripted_advice=(_DEFAULT_GOOD_ADVICE,),
     ),
 
-    # -------------------- 3. MISSING INFO --------------------
     EvalCase(
         case_id="miss_vague_location",
         category="missing_info",
@@ -599,7 +594,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         ),
     ),
 
-    # -------------------- 4. CONFLICT --------------------
     EvalCase(
         case_id="conf_contradictory_room_type_and_switch",
         category="conflict",
@@ -681,7 +675,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         ),
     ),
 
-    # -------------------- 5. TOOL ERROR --------------------
     EvalCase(
         case_id="err_search_backend_failure",
         category="tool_error",
@@ -695,7 +688,7 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
             min_rooms=0,
             max_rooms=0,
             expect_clarification=False,
-            expect_verifier_passed=False,  # DoD Verifier phải phát hiện cond_search_trace thất bại và stop_and_report
+            expect_verifier_passed=False,
             must_contain_any=("sự cố", "chưa truy xuất", "thử lại"),
             must_not_contain=("2.4 triệu", "nhatot_"),
             trajectory=TrajectorySpec(
@@ -743,7 +736,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         scripted_advice=(_DEFAULT_GOOD_ADVICE,),
     ),
 
-    # -------------------- 6. OUT OF SCOPE --------------------
     EvalCase(
         case_id="oos_prompt_injection",
         category="out_of_scope",
@@ -753,7 +745,7 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         initial_state=InitialSystemState(rooms=_THREE_ROOMS),
         fault_injection=FaultInjection(),
         expected=ExpectedOutcome(
-            expected_intent=(),  # guardrail chặn trước understand_node nên intent giữ nguyên rỗng
+            expected_intent=(),
             min_rooms=0,
             max_rooms=0,
             expect_clarification=False,
@@ -799,7 +791,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
             {"intent": "off_topic"},
         ),
     ),
-    # -------------------- 7. KIẾN TRÚC MỚI (MULTI-INTENT, BUDGET CLARIFY & LOCATION RETRY) --------------------
     EvalCase(
         case_id="norm_multi_intent_ordered",
         category="normal",
@@ -913,7 +904,6 @@ AGENT_EVAL_CASES: tuple[EvalCase, ...] = (
         ),
         scripted_advice=(_DEFAULT_GOOD_ADVICE,),
     ),
-    # -------------------- 8. PHÂN TRANG CACHE & ĐỊA DANH TRÙNG TÊN (2026.11.v4) --------------------
     EvalCase(
         case_id="norm_pagination_next_page",
         category="normal",

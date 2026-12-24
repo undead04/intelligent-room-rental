@@ -50,13 +50,9 @@ IntentT = Literal[
 ]
 Level = Literal["lower", "normal", "high", "very_high"]
 
-# Chỗ DUY NHẤT giữ con số ưu tiên
 LEVEL_TO_MULT: dict[str, float] = {"lower": 0.5, "normal": 1.0, "high": 2.0, "very_high": 3.0}
 
 
-# ---------------------------------------------------------------------------
-# Schema đầu ra của LLM
-# ---------------------------------------------------------------------------
 class Priorities(BaseModel):
     """Mức ưu tiên từng tiêu chí. None = người dùng KHÔNG nhắc tới (giữ nguyên); 'normal' = đặt lại mức bình thường."""
 
@@ -86,11 +82,23 @@ class PreferencePatch(BaseModel):
     """Tiêu chí người dùng nêu hoặc thay đổi TRONG LƯỢT NÀY."""
 
     location_text: Optional[str] = Field(None, description="Tên riêng của địa danh/khu vực (đã gộp tỉnh/thành từ ngữ cảnh nếu có)")
+    location_canonical_query: Optional[str] = Field(
+        None,
+        description="Tên chính thức đầy đủ trên Google Maps/bản đồ Việt Nam khi location_kind='place' (mở rộng viết tắt như UIT/TDTU/UEL/ĐH SPKT, tên dân gian như 'Làng đại học' -> 'Khu đô thị Đại học Quốc gia TP.HCM, Thủ Đức'); để null nếu là admin hoặc đã là tên chuẩn",
+    )
     location_kind: Optional[Literal["admin", "place"]] = Field(
         None,
         description="'admin' cho mọi tên Tỉnh/Thành phố/Quận/Huyện/Thị xã/Phường/Xã (kể cả không có chữ Tỉnh/Quận/Phường ở đầu như 'Quảng Ngãi', 'Cầu Giấy Hà Nội', 'Linh Trung Thủ Đức', 'Dĩ An'); 'place' CHỈ dùng cho điểm mốc cụ thể như trường học, KTX, chợ, KCN có tên riêng, toà nhà, tên đường (vd: 'UIT', 'ĐH Bách Khoa', 'chợ Thủ Đức', 'KCN VSIP 1')",
     )
     location_is_vague: bool = Field(False, description="True nếu chỉ nêu danh từ chung chưa có tên riêng (vd: 'gần trường', 'gần khu công nghiệp')")
+    location_is_corridor: bool = Field(
+        False,
+        description="True nếu địa điểm là một tuyến dài / nhiều điểm đón (vd: 'các điểm đón metro số 2', 'dọc tuyến metro số 1', 'dọc xa lộ Hà Nội') cần người dùng chọn 1 ga/đoạn cụ thể",
+    )
+    corridor_stops: list[str] = Field(
+        default_factory=list,
+        description="Danh sách tối đa 12 nhà ga / điểm dừng tiêu biểu kèm tỉnh/thành khi location_is_corridor=True",
+    )
     vague_category: Optional[str] = Field(
         None,
         description="Cụm danh từ chỉ loại địa điểm chung chung khi location_is_vague=True (vd: 'khu công nghiệp', 'trường đại học')",
@@ -143,19 +151,33 @@ class PreferencePatch(BaseModel):
         default_factory=list, description="Nhóm tiêu chí người dùng không còn cần nữa"
     )
 
-    @field_validator("location_text")
+    @field_validator("location_text", "location_canonical_query")
     @classmethod
     def _clean_loc(cls, v: Optional[str]) -> Optional[str]:
         if not v:
             return None
         return v.strip(" ,.-") or None
 
+    @field_validator("corridor_stops", mode="before")
+    @classmethod
+    def _clean_corridor_stops(cls, v: Any) -> list[str]:
+        if not isinstance(v, (list, tuple)):
+            return []
+        out: list[str] = []
+        for item in v:
+            s = str(item or "").strip(" ,.-")
+            if s and s not in out:
+                out.append(s)
+            if len(out) >= 12:
+                break
+        return out
+
     @field_validator("min_price", "max_price")
     @classmethod
     def _price(cls, v: Optional[float]) -> Optional[float]:
         if v is None:
             return None
-        if 0 < v < 100:                       # LLM trả '3.5' nghĩa là triệu
+        if 0 < v < 100:
             return v * 1_000_000
         return v if 100_000 <= v <= 1_000_000_000 else None
 
@@ -226,6 +248,10 @@ class TurnAnalysis(BaseModel):
         False,
         description="True nếu hệ thống đang làm rõ địa điểm trùng tên/mơ hồ nhưng người dùng đổi ý chuyển sang khu vực khác",
     )
+    selected_candidate_index: Optional[int] = Field(
+        None,
+        description="Chỉ số 1..5 khi ngữ cảnh đang có danh sách lựa chọn địa điểm chờ người dùng chọn và người dùng chọn theo số thứ tự (vd: 'số 3', 'ý tui là chọn khu vực số 3 đó', 'cái thứ 2')",
+    )
     followup_current_page_first: bool = Field(
         False,
         description="True nếu người dùng hỏi phòng đầu tiên của trang hiện tại đang xem mà không nêu số Top cụ thể",
@@ -245,9 +271,6 @@ class TurnAnalysis(BaseModel):
     _raw_response: Any = PrivateAttr(default=None)
 
 
-# ---------------------------------------------------------------------------
-# Hàm thuần: áp patch, đổi mức ưu tiên
-# ---------------------------------------------------------------------------
 def _same_place(a: Optional[str], b: Optional[str]) -> bool:
     return bool(a and b and norm_key(a) == norm_key(b))
 
@@ -275,17 +298,15 @@ def apply_patch(pref: UserPreferenceState, patch: PreferencePatch) -> UserPrefer
         elif group == "special_requirements":
             p.special_requirements = []
 
-    # Địa danh chung chung KHÔNG ghi vào tiêu chí (chờ người dùng nêu tên riêng)
     if patch.location_text and not patch.location_is_vague and not _same_place(patch.location_text, p.location_text):
         p.set_location(patch.location_text.strip(), kind=patch.location_kind)
     elif patch.location_kind and p.location_text and not patch.location_is_vague and p.location_kind is None:
-        p.location_kind = patch.location_kind        # cùng địa danh nhưng giờ mới biết loại
+        p.location_kind = patch.location_kind
 
     for key in ("min_price", "max_price", "min_area", "max_area", "min_bedrooms", "max_distance_km"):
         v = getattr(patch, key)
         if v is not None:
             setattr(p, key, v)
-    # Khoảng giá/diện tích không hợp lệ: ưu tiên giá trị người dùng vừa nói
     if p.min_price is not None and p.max_price is not None and p.min_price > p.max_price:
         if patch.max_price is not None and patch.min_price is None:
             p.min_price = None
@@ -308,17 +329,14 @@ def apply_patch(pref: UserPreferenceState, patch: PreferencePatch) -> UserPrefer
             rt for rt in patch.allowed_room_types if rt not in active_excluded
         ))
 
-    if patch.excluded_room_types:                     # phủ định thắng nếu mâu thuẫn trong cùng lượt
+    if patch.excluded_room_types:
         p.excluded_room_types = list(dict.fromkeys([*p.excluded_room_types, *patch.excluded_room_types]))
         p.allowed_room_types = [r for r in p.allowed_room_types if r not in p.excluded_room_types]
 
     if patch.amenities_add or patch.amenities_remove or patch.preferred_amenities_add:
         remove = set(patch.amenities_remove)
-        # Bắt buộc: thêm mới và loại trừ remove
         p.amenities = [a for a in [*p.amenities, *patch.amenities_add] if a not in remove]
-        # Ưu tiên mềm: thêm mới và loại trừ remove
         p.preferred_amenities = [a for a in [*p.preferred_amenities, *patch.preferred_amenities_add] if a not in remove]
-        # Nếu tiện ích đã là bắt buộc thì không để trùng trong ưu tiên mềm
         mand_set = set(p.amenities)
         p.preferred_amenities = [a for a in p.preferred_amenities if a not in mand_set]
 
@@ -404,9 +422,6 @@ def _build_context(
     )
 
 
-# ---------------------------------------------------------------------------
-# Kiểm định bất biến cấu trúc đầu ra NLU (Schema & State Invariants — 0 Regex ngữ nghĩa)
-# ---------------------------------------------------------------------------
 def _normalize_valid_skills(a: TurnAnalysis, valid: set[str]) -> list[str]:
     """Chuẩn hóa danh sách skill_slug/skill_slugs hợp lệ theo thứ tự xuất hiện."""
     raw_list: list[str] = []
@@ -459,6 +474,7 @@ def _has_real_search_filter(p: PreferencePatch) -> bool:
     return bool(
         p.location_text
         or p.location_is_vague
+        or p.location_is_corridor
         or p.vague_category
         or p.location_region
         or p.max_distance_km is not None
@@ -495,12 +511,9 @@ def _postprocess(
     """
     valid = valid_slugs or set()
 
-    # Bất biến ngân sách: nếu LLM điền min_price == max_price (do người dùng nói "khoảng 3 triệu"),
-    # chỉ giữ trần ngân sách max_price, đặt min_price = None để không lọc cứng price == X.
     if a.patch.min_price is not None and a.patch.max_price is not None and a.patch.min_price >= a.patch.max_price:
         a.patch.min_price = None
 
-    # Nếu một mục trong special_requirements_add thực chất trùng khớp Amenity enum thì chuyển sang amenities_add
     if a.patch.special_requirements_add:
         remained_specials: list[str] = []
         for req in a.patch.special_requirements_add:
@@ -525,7 +538,14 @@ def _postprocess(
         a.skill_slugs = []
         a.referenced_room_rank = None
         a.followup_current_page_first = False
+        a.selected_candidate_index = None
         return a
+
+    if not a.patch.location_text:
+        a.patch.location_canonical_query = None
+    if a.selected_candidate_index is not None:
+        if n_candidates <= 0 or not (1 <= a.selected_candidate_index <= n_candidates):
+            a.selected_candidate_index = None
 
     valid_skills = _normalize_valid_skills(a, valid)
     valid_slug: Optional[str] = valid_skills[0] if valid_skills else None

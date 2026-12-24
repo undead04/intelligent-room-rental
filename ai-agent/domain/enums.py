@@ -21,9 +21,6 @@ class _StrEnum(str, Enum):
         return format(str(self.value), spec)
 
 
-# ---------------------------------------------------------------------------
-# Tiện ích
-# ---------------------------------------------------------------------------
 class Amenity(_StrEnum):
     PRIVATE_WC = "private_wc"
     AIRCON = "aircon"
@@ -48,7 +45,6 @@ class Amenity(_StrEnum):
         return _AMENITY_META[self][0]
 
 
-# mã -> (nhãn tiếng Việt, alias CÓ DẤU cho prompt dễ đọc; khi tra cứu sẽ bỏ dấu)
 _AMENITY_META: dict[Amenity, tuple[str, tuple[str, ...]]] = {
     Amenity.PRIVATE_WC: ("WC riêng", ("vệ sinh riêng", "khép kín", "toilet riêng")),
     Amenity.AIRCON: ("máy lạnh", ("điều hòa", "điều hoà", "ml", "ac")),
@@ -105,9 +101,6 @@ def amenity_glossary() -> str:
     return "\n".join(f"- {a.value}: {label}" for a, (label, _) in _AMENITY_META.items())
 
 
-# ---------------------------------------------------------------------------
-# Loại phòng
-# ---------------------------------------------------------------------------
 class RoomType(_StrEnum):
     ROOM = "ROOM"
     STUDIO = "STUDIO"

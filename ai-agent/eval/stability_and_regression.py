@@ -38,10 +38,6 @@ from tools.location_service import admin_key
 from utils.text import norm_key
 
 
-# ---------------------------------------------------------------------------
-# Helpers dựng môi trường giả lập nhất quán theo InitialSystemState + FaultInjection
-# ---------------------------------------------------------------------------
-
 _EVAL_CITIES = [
     {"id": 79, "name": "Thành phố Hồ Chí Minh"},
     {"id": 1, "name": "Thành phố Hà Nội"},
@@ -170,7 +166,6 @@ def _build_deps_for_case(
 
     nlu_items = [_to_turn_analysis(item) for item in case.scripted_nlu]
     if inject_unreliable and nlu_items:
-        # Giả lập NLU bất ổn ở đúng lượt lặp thứ N -> tạo khác biệt tại model_call
         nlu_items = [
             TurnAnalysis(intent="off_topic") if idx == len(nlu_items) - 1 else item
             for idx, item in enumerate(nlu_items)
@@ -296,7 +291,6 @@ def _check_preferences_subset(pref: Any, expected_subset: Mapping[str, Any]) -> 
         else:
             actual_val = actual_raw
         if isinstance(actual_val, list) and isinstance(expected_val, list):
-            # Các trường tập hợp trong preference (vd: excluded_room_types) không phụ thuộc thứ tự phần tử
             try:
                 matched = set(actual_val) == set(expected_val)
             except TypeError:
@@ -309,10 +303,6 @@ def _check_preferences_subset(pref: Any, expected_subset: Mapping[str, Any]) -> 
             )
     return errors
 
-
-# ---------------------------------------------------------------------------
-# Thực thi đơn lẻ 1 lượt/1 case & So sánh Trace tìm bước khác biệt đầu tiên
-# ---------------------------------------------------------------------------
 
 def evaluate_single_case_run(
     case: EvalCase,
@@ -390,7 +380,6 @@ def evaluate_single_case_run(
     if runtime_error is not None:
         failure_reasons.append(f"Lỗi runtime: {runtime_error}")
 
-    # 1) Chấm trạng thái cuối & hành vi
     exp = case.expected
     state_ok = runtime_error is None and last_resp is not None
     if last_resp is not None:
@@ -436,7 +425,6 @@ def evaluate_single_case_run(
                 state_ok = False
                 failure_reasons.append(f"câu trả lời chứa nội dung cấm '{forbidden_txt}'")
 
-    # 2) Chấm DoD Verifier (lấy trực tiếp từ verifier_decision span trong trace cô lập)
     verifier_spans = [sp for sp in spans if sp.get("type") == "verifier_decision"]
     last_verifier_passed: Optional[bool] = (
         bool(verifier_spans[-1].get("passed")) if verifier_spans else None
@@ -452,7 +440,6 @@ def evaluate_single_case_run(
                 f"DoD verifier passed={last_verifier_passed}, mong đợi {exp.expect_verifier_passed}"
             )
 
-    # 3) Chấm Trajectory (từ Trace cô lập)
     traj_grade = grade_trajectory(spans, exp.trajectory)
     if not traj_grade.passed:
         if not traj_grade.gradable:
@@ -626,10 +613,6 @@ def diff_traces_first_divergence(
     }
 
 
-# ---------------------------------------------------------------------------
-# Chạy lặp k lần (pass^k) & Tổng hợp kết quả
-# ---------------------------------------------------------------------------
-
 def _collect_trace_versions(runs: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     for r in runs:
         for sp in r.get("trace_spans") or ():
@@ -713,7 +696,6 @@ def run_repeated_eval(
                 total_dod_applicable += 1
                 total_dod_pass += int(r["dod_passed"])
 
-        # Kiểm tra độ ổn định giữa k lần chạy (kết quả hoặc đường đi trace khác nhau)
         first_div: Optional[dict[str, Any]] = None
         if k >= 2:
             ref_run = next((r for r in runs_for_case if r["passed"]), runs_for_case[0])
@@ -790,10 +772,6 @@ def run_repeated_eval(
     }
 
 
-# ---------------------------------------------------------------------------
-# Kiểm định Regression giữa Baseline và Current
-# ---------------------------------------------------------------------------
-
 def _extract_versions_from_eval_result(res: Mapping[str, Any]) -> dict[str, str]:
     top = res.get("versions")
     if isinstance(top, Mapping) and top:
@@ -828,7 +806,6 @@ def compare_regression(
     if set(base_cases.keys()) != set(curr_cases.keys()):
         raise ValueError("Danh sách case_id giữa baseline và current không trùng khớp.")
 
-    # Quy chênh lệch về phiên bản prompt / skill / model từ trace
     base_versions = _extract_versions_from_eval_result(baseline_result)
     curr_versions = _extract_versions_from_eval_result(current_result)
     changed_versions: dict[str, dict[str, Optional[str]]] = {}
@@ -838,7 +815,6 @@ def compare_regression(
         if bv != cv:
             changed_versions[key] = {"baseline": bv, "current": cv}
 
-    # Bảng chỉ số Baseline / Current / Delta
     metric_names = (
         "pass_all_k_rate",
         "mean_pass_rate",
@@ -856,7 +832,6 @@ def compare_regression(
         delta = round(float(c_rate) - float(b_rate), 4) if (b_rate is not None and c_rate is not None) else None
         metrics_comparison[m] = {"baseline": b_rate, "current": c_rate, "delta": delta}
 
-    # Liệt kê chi tiết case chuyển Đạt -> Rớt và Rớt -> Đạt
     regressed_cases: list[dict[str, Any]] = []
     improved_cases: list[dict[str, Any]] = []
     unchanged_pass: list[str] = []
@@ -889,7 +864,6 @@ def compare_regression(
         else:
             unchanged_fail.append(cid)
 
-    # Quy tắc kết luận Giữ hay Bỏ (nêu rõ chỉ số làm căn cứ)
     eff_threshold = (
         pass_threshold
         if pass_threshold is not None

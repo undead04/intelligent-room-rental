@@ -137,8 +137,6 @@ def stream_graph_events(
     try:
         stream_iter = iter(graph.stream(state, stream_mode="updates"))
         while True:
-            # Gắn & giải phóng ContextVar bọc quanh từng bước next() (trước yield)
-            # để tránh Starlette iterate_in_threadpool đổi Context giữa các lần resume generator.
             store_tok = bind_trace_store(effective_trace_store)
             key_tok = bind_request_api_key(api_key)
             try:

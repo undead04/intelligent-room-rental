@@ -12,13 +12,12 @@ def R(i, price=2_500_000, area=25.0, rt=None, score=0.8):
     return RoomItem(id=f"nhatot_{i}00", rank=i, title=f"P{i}", price="x", priceNum=price, area_m2=area, room_type=rt, matchScore=score)
 
 
-# ---------------- parser ----------------
 @pytest.mark.parametrize("text,expected", [
     ("giá 2tr5", [2_500_000]), ("3 triệu rưỡi", [3_500_000]), ("2.8 triệu/tháng", [2_800_000]), ("2,75 triệu", [2_750_000]),
     ("800k", [800_000]), ("300 nghìn", [300_000]), ("cọc 2.500.000đ", [2_500_000]), ("cọc 2.500.000 đồng", [2_500_000]),
     ("2.500.000", [2_500_000]), ("500.000đ", [500_000]), ("2500000 đ", [2_500_000]),
-    ("2.500", []),                 # mơ hồ -> bỏ
-    ("5 km, 3 phòng, 90%", []), ("trong 25 phút", []), ("điểm 87 đ", []), ("5k", []),    # nhiễu < 10.000
+    ("2.500", []),
+    ("5 km, 3 phòng, 90%", []), ("trong 25 phút", []), ("điểm 87 đ", []), ("5k", []),
     ("nhatot_134860847", []), ("2 triệu và 3 triệu", [2_000_000, 3_000_000]),
     ("khoảng 1tr2 đến 1tr5", [1_200_000, 1_500_000]),
 ])
@@ -31,7 +30,6 @@ def test_parse_areas():
     assert parse_areas("cách 25 km, 25 phòng") == []
 
 
-# ---------------- verify_answer_grounding ----------------
 def test_clean_answer_passes_and_scores_one():
     rooms = [R(1, 2_800_000, 25), R(2, 2_400_000, 20)]
     ans = "Top 1: P1, giá 2.8 triệu/tháng, 25 m². Top 2 rẻ hơn 400k, 20m2."
@@ -50,18 +48,18 @@ def test_hallucinated_id_price_area_detected():
 
 def test_price_tolerance_and_rounding():
     rooms = [R(1, 2_750_000)]
-    assert verify_answer_grounding("giá 2.8 triệu", rooms).is_grounded                # lệch 50k: ok
-    assert not verify_answer_grounding("giá 3 triệu", rooms).is_grounded              # làm tròn lố
+    assert verify_answer_grounding("giá 2.8 triệu", rooms).is_grounded
+    assert not verify_answer_grounding("giá 3 triệu", rooms).is_grounded
     assert verify_answer_grounding("giá 2.75 triệu và 2tr75", rooms).is_grounded
 
 
 def test_known_id_is_accepted_but_unknown_with_same_prefix_is_not():
     rooms = [R(1)]
-    assert verify_answer_grounding("xem NHATOT_100 nhé", rooms).is_grounded          # không phân biệt hoa/thường
+    assert verify_answer_grounding("xem NHATOT_100 nhé", rooms).is_grounded
     assert not verify_answer_grounding("xem nhatot_200 nhé", rooms).is_grounded
-    assert verify_answer_grounding("Top-1 là phòng tốt", rooms).is_grounded           # 'Top-1' không phải mã phòng
+    assert verify_answer_grounding("Top-1 là phòng tốt", rooms).is_grounded
     r = RoomItem(id="abc_123", title="t", price="p")
-    assert not verify_answer_grounding("xem abc_999", [r]).is_grounded                # tiền tố suy ra từ dữ liệu
+    assert not verify_answer_grounding("xem abc_999", [r]).is_grounded
 
 
 def test_budget_and_pair_differences_are_valid_evidence():
@@ -75,8 +73,8 @@ def test_tool_output_counts_as_evidence():
     rooms = [R(1)]
     tool = '{"ok": true, "data": {"deposit": 3000000, "service_fee": "200.000đ", "area": "27 m2"}}'
     ans = "Cọc 3 triệu, phí dịch vụ 200k, diện tích 27 m²."
-    assert not verify_answer_grounding(ans, rooms).is_grounded                         # không có bằng chứng -> báo lỗi
-    assert verify_answer_grounding(ans, rooms, extra_texts=[tool]).is_grounded         # có kết quả get_listing_detail -> hợp lệ
+    assert not verify_answer_grounding(ans, rooms).is_grounded
+    assert verify_answer_grounding(ans, rooms, extra_texts=[tool]).is_grounded
 
 
 def test_extra_amounts_for_proposals():
@@ -103,12 +101,11 @@ def test_format_violations_become_issues():
     assert find_format_violations("- gạch đầu dòng\n1. đánh số\na | b") == []
 
 
-# ---------------- hard constraints / context grounding ----------------
 def test_hard_constraints_drop_and_renumber():
     pref = UserPreferenceState(max_price=3_000_000, min_area=20, excluded_room_types=["ktx"])
     rooms = [R(1, 3_500_000), R(2, 2_900_000, 15), R(3, 2_000_000, 30, rt=RoomType.SLEEPBOX), R(4, 2_000_000, 22), R(5, 0, None)]
     valid, dropped = check_hard_constraints(rooms, pref)
-    assert [r.id for r in valid] == ["nhatot_400", "nhatot_500"]          # giá/diện tích unknown (0/None) KHÔNG bị loại
+    assert [r.id for r in valid] == ["nhatot_400", "nhatot_500"]
     assert [r.rank for r in valid] == [1, 2]
     reasons = dict(dropped)
     assert "vượt ngân sách" in reasons["nhatot_100"] and "nhỏ hơn" in reasons["nhatot_200"] and "loại trừ" in reasons["nhatot_300"]
@@ -116,7 +113,6 @@ def test_hard_constraints_drop_and_renumber():
 
 def test_hard_constraints_blocks_sleepbox_by_type_id_even_without_enum():
     pref = UserPreferenceState(excluded_room_types=[RoomType.SLEEPBOX])
-    # Phòng từ backend chỉ có room_type_id = 4 mà room_type object bị None
     raw_item = {
         "listing": {
             "id": "sleepbox_99",
@@ -141,7 +137,7 @@ def test_hard_constraints_blocks_sleepbox_by_type_id_even_without_enum():
 def test_price_filter_tolerance():
     pref = UserPreferenceState(max_price=3_000_000)
     valid, _ = check_hard_constraints([R(1, 3_050_000), R(2, 3_100_000)], pref)
-    assert [r.id for r in valid] == ["nhatot_100"]                          # 1.7% ok, 3.3% loại
+    assert [r.id for r in valid] == ["nhatot_100"]
 
 
 def test_context_ok_returns_valid_rooms_and_top_score():
@@ -160,7 +156,6 @@ def test_context_all_violating_also_triggers_market_context_with_dropped():
     assert not res.is_grounded and res.dropped and "vi phạm" in res.reason
 
 
-# ---------------- Market Context / Zero Result Proposal ----------------
 def _fetcher(min_price=2_000_000, total=100):
     calls = []
     def f(**kw):
@@ -188,7 +183,7 @@ def test_never_invents_market_data_when_backend_has_none():
 
 def test_no_city_means_no_market_call():
     f = _fetcher()
-    p = build_market_context(UserPreferenceState(max_price=1_500_000, lat=10.8, lng=106.7), market_fetcher=f)   # tìm theo toạ độ, không rõ thành phố
+    p = build_market_context(UserPreferenceState(max_price=1_500_000, lat=10.8, lng=106.7), market_fetcher=f)
     assert f.calls == [] and not p.is_market_gap
 
 
@@ -206,7 +201,6 @@ def test_without_budget_has_no_budget_option():
     assert not p.is_market_gap and p.user_budget is None
 
 
-# ---------------- khoảng cách ----------------
 from safety.grounding import parse_distances
 
 
@@ -227,7 +221,7 @@ def _dr(i, dist):
 def test_distance_claims_checked_against_room_data_with_tolerance():
     rooms = [_dr(1, "450m"), _dr(2, "1.2 km")]
     assert verify_answer_grounding("Top 1 cách điểm bạn chọn 450m, Top 2 cách 1.2 km.", rooms).is_grounded
-    assert verify_answer_grounding("Top 1 cách khoảng 480m", rooms).is_grounded                    # trong dung sai 15%/50m
+    assert verify_answer_grounding("Top 1 cách khoảng 480m", rooms).is_grounded
     assert verify_answer_grounding("Top 2 cách khoảng 1.3 km", rooms).is_grounded
     r = verify_answer_grounding("Top 1 chỉ cách 100m thôi, gần lắm", rooms)
     assert not r.is_grounded and "Khoảng cách không khớp" in r.issues[0] and "100m" in r.issues[0]
@@ -236,8 +230,8 @@ def test_distance_claims_checked_against_room_data_with_tolerance():
 
 def test_distance_not_confused_with_area_or_missing_data():
     rooms = [_dr(1, "")]
-    assert verify_answer_grounding("Phòng rộng 25 m² nằm trong hẻm 3m", rooms).is_grounded          # '3m' < 30m = nhiễu, '25 m²' là diện tích
-    assert not verify_answer_grounding("Phòng cách chợ 500m", rooms).is_grounded                    # không có dữ liệu khoảng cách -> không có căn cứ
+    assert verify_answer_grounding("Phòng rộng 25 m² nằm trong hẻm 3m", rooms).is_grounded
+    assert not verify_answer_grounding("Phòng cách chợ 500m", rooms).is_grounded
 
 
 def test_user_stated_distance_may_be_echoed_but_not_other_numbers():

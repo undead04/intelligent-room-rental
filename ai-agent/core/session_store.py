@@ -84,7 +84,7 @@ class SessionData:
         self.page_size: int = DEFAULT_PAGE_SIZE
         self.last_active: float = clock()
         self.lock = threading.RLock()
-        self.version: int = 0          # số phiên bản đã lưu (PersistentSessionStore dùng để biết cache có cũ không)
+        self.version: int = 0
         self.preference_history: list[UserPreferenceState] = []
         self.initial_preference: Optional[UserPreferenceState] = None
         self.turn_snapshots: list[UserPreferenceState] = []
@@ -128,7 +128,7 @@ class SessionData:
             self.turn_snapshots = [self.turn_snapshots[0]] + self.turn_snapshots[-19:]
 
     @property
-    def messages(self) -> list[tuple[str, str]]:   # tương thích code đọc `session.messages`
+    def messages(self) -> list[tuple[str, str]]:
         return self.history
 
     def history_as_messages(self, window: int = HISTORY_WINDOW) -> list[Any]:
@@ -201,7 +201,7 @@ class SessionStore:
             raise ValueError("session_id là bắt buộc (graph sinh id mới nếu client không gửi)")
         with self._lock:
             cur = self._sessions.get(session_id)
-            if cur is not None and self._clock() - cur.last_active > self._ttl:   # hết hạn thì bắt đầu lại, không "sống lại"
+            if cur is not None and self._clock() - cur.last_active > self._ttl:
                 self._sessions.pop(session_id, None)
                 cur = None
             if cur is None:
@@ -290,9 +290,6 @@ class SessionStore:
         return len(self._sessions)
 
 
-# ---------------------------------------------------------------------------
-# Bền vững: SQLite (sống qua khởi động lại, nhiều worker dùng chung một file)
-# ---------------------------------------------------------------------------
 def _dump(s: SessionData) -> str:
     return json.dumps({
         "preferences": s.preferences.model_dump(mode="json"), "multipliers": s.multipliers,
@@ -366,7 +363,7 @@ class PersistentSessionStore(SessionStore):
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(self._path, timeout=10, isolation_level=None)   # autocommit; ta tự BEGIN IMMEDIATE khi ghi
+        conn = sqlite3.connect(self._path, timeout=10, isolation_level=None)
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             yield conn

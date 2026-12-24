@@ -60,16 +60,18 @@ class TurnPlan:
     matched_skill: Optional[str] = None
     matched_skills: list[str] = field(default_factory=list)
     is_followup: bool = False
-    direct_reply: bool = False          # có final_text sẵn, bỏ qua LLM trả lời -> đi thẳng formatter
+    direct_reply: bool = False
     focus_rank: Optional[int] = None
     followup_current_page_first: bool = False
     final_text: Optional[str] = None
     blocked_reason: Optional[str] = None
     vague_location_info: Optional[dict[str, Any]] = None
+    location_canonical_query: Optional[str] = None
+    corridor_stops: list[str] = field(default_factory=list)
     skill_context: Optional[dict[str, Any]] = None
     current_task: Optional[str] = None
     pending_tasks: list[str] = field(default_factory=list)
-    commit: bool = False                # True => wrapper ghi preferences/multipliers vào session
+    commit: bool = False
     semantic_query: Optional[str] = None
     page_switched: bool = False
     target_page: Optional[int] = None
@@ -138,7 +140,6 @@ def _plan_multi_intent_order(
     ordered = list(dict.fromkeys(raw_order))
 
     if len(ordered) < len(active):
-        # Đặt nhánh chính (intent) lên trước các nhánh còn lại nếu LLM không liệt kê đủ task_order
         primary = (
             "followup" if analysis.intent == "room_followup"
             else ("advisory" if analysis.intent == "skill_advice" else "search")
@@ -191,19 +192,16 @@ def _match_pending_ambiguous_candidate(
         return pending_cands[selected_rank - 1]
 
     clean_u = norm_key(sanitize_user_text(user_text))
-    # 1. Chọn trực tiếp theo chỉ số phương án UI (vd: '1', '2', ...)
     if clean_u.isdigit():
         idx = int(clean_u) - 1
         if 0 <= idx < len(pending_cands):
             return pending_cands[idx]
 
-    # 2. Khớp theo tên ứng viên (vd bấm chip follow-up hoặc gõ đúng 1 ứng viên duy nhất)
     probes = [p for p in (norm_key(patch_location or ""), clean_u) if p and len(p) >= 2]
     for probe in probes:
         exact_hits = [c for c in pending_cands if norm_key(str(c.get("name") or "")) == probe]
         if len(exact_hits) == 1:
             return exact_hits[0]
-        # Trường hợp user bấm chip bị cắt bởi '...' hoặc gõ phân đoạn đủ dài của tên/địa chỉ
         partial_hits = []
         for c in pending_cands:
             c_name = norm_key(str(c.get("name") or ""))
@@ -282,7 +280,6 @@ def interpret_turn(
         )
 
     if analysis is None:
-        # Không có model hoặc LLM lỗi: không dùng regex đoán mò, yêu cầu làm rõ an toàn
         empty_analysis = TurnAnalysis(intent="smalltalk")
         return TurnPlan(
             analysis=empty_analysis,
@@ -311,20 +308,16 @@ def interpret_turn(
 
     intent = analysis.intent
 
-    # 1) Chặn: injection / off-topic (100% theo quyết định của LLM)
     if intent in ("prompt_injection", "off_topic"):
         reason = "PROMPT_INJECTION_DETECTED" if intent == "prompt_injection" else "OFF_TOPIC_QUERY"
         analysis.patch = PreferencePatch()
         analysis.semantic_query = None
         return plan(blocked_reason=reason, final_text=SAFE_TEXT[reason])
 
-    # 1.2) Chuyển trang trên danh sách đã tìm (bỏ qua retrieval_node, đi tới decision_node -> verify_node -> formatter_node)
     page_plan_kwargs = plan_page_navigation(analysis, session, pref0, paged_pool)
     if page_plan_kwargs is not None:
         return plan(**page_plan_kwargs)
 
-    # 1.5) Lập kế hoạch thực thi tuần tự cho Đa Mệnh Lệnh (Plan & Execute):
-    # Sắp xếp tự do theo đúng thứ tự mệnh đề user yêu cầu (hỗ trợ mọi hoán vị followup / search / advisory).
     active_skills = _active_skills(analysis)
     multi_tasks: list[str] = []
     multi_has_followup = False
@@ -364,14 +357,18 @@ def interpret_turn(
                 pending_tasks=multi_tasks[1:],
             )
 
-    # 1.7) Nếu đang chờ người dùng chọn ứng viên địa điểm trùng tên (ambiguous) mà NLU nhầm thành room_followup/smalltalk
     is_pivot = bool(getattr(analysis, "is_location_pivot", False))
+    cand_idx = getattr(analysis, "selected_candidate_index", None)
     pending_selected_rank = (
-        analysis.referenced_room_rank
-        if (intent == "room_followup" and not rooms and not paged_pool)
-        else None
+        cand_idx
+        if (isinstance(cand_idx, int) and 1 <= cand_idx <= len(pending_cands))
+        else (
+            analysis.referenced_room_rank
+            if (intent == "room_followup" and not rooms and not paged_pool)
+            else None
+        )
     )
-    if pending_cands and not is_pivot and intent in ("room_followup", "smalltalk"):
+    if pending_cands and not is_pivot and (intent in ("room_followup", "smalltalk") or pending_selected_rank is not None):
         prematched_cand = _match_pending_ambiguous_candidate(
             user_text,
             analysis.patch.location_text,
@@ -383,10 +380,8 @@ def interpret_turn(
             analysis.intent = "refine_search"
             analysis.referenced_room_rank = None
 
-    # 2) Hỏi tiếp về phòng đã đề xuất
     if intent == "room_followup" and not multi_tasks:
         if not rooms and not paged_pool:
-            # Chưa có phòng nào được đề xuất trong phiên -> chuyển sang hỏi làm rõ nhu cầu
             return plan(needs_clarification=True)
         followup_first = bool(getattr(analysis, "followup_current_page_first", False))
         if analysis.referenced_room_rank is not None:
@@ -397,7 +392,6 @@ def interpret_turn(
             current_focus = getattr(session, "focused_room_rank", None) or (getattr(rooms[0], "rank", 1) if rooms else 1)
         return plan(is_followup=True, focus_rank=current_focus, followup_current_page_first=followup_first)
 
-    # 3) Tư vấn kỹ năng
     if intent == "skill_advice" and not multi_tasks:
         return plan(
             matched_skill=active_skills[0] if active_skills else None,
@@ -405,14 +399,13 @@ def interpret_turn(
             skill_context=_build_skill_context(analysis, pref0, active_skills=active_skills),
         )
 
-    # 4) Chào hỏi / mơ hồ -> để clarification_node trả lời
     if intent == "smalltalk":
         return plan(needs_clarification=True)
 
-    # 5) Tìm mới / chỉnh tiêu chí
     explanations: list[str] = []
     pref, mult = pref0, mult0
     commit = True
+    canonical_loc_query: Optional[str] = (getattr(analysis.patch, "location_canonical_query", None) or "").strip() or None
 
     history_snapshots = getattr(session, "preference_history", []) or []
     revert_mode = getattr(analysis, "revert_mode", None)
@@ -460,7 +453,6 @@ def interpret_turn(
             pref = apply_patch(base_pref, analysis.patch)
             mult = apply_priorities(mult0, analysis.priorities, reset=analysis.reset_priorities)
 
-        # Kết hợp lại với địa danh đang hỏi dở (ambiguous) nếu lượt này user chọn 1 ứng viên hoặc trả lời ngắn quận/tỉnh/cơ sở
         pending_loc = getattr(session, "pending_ambiguous_location", None)
         matched_cand = (
             _match_pending_ambiguous_candidate(
@@ -478,12 +470,16 @@ def interpret_turn(
                 pref.set_location(cand_name, kind="place")
                 pref.lat = float(matched_cand["lat"])
                 pref.lng = float(matched_cand["lng"])
+                canonical_loc_query = None
                 explanations.append(f"chọn đúng tọa độ ứng viên '{cand_name}' từ danh sách gợi ý")
             elif pending_loc and norm_key(pending_loc) not in norm_key(cand_name):
                 pref.set_location(f"{pending_loc}, {cand_name}", kind="place")
+                canonical_loc_query = None
                 explanations.append(f"ghép '{pending_loc}' với lựa chọn '{cand_name}'")
             else:
-                pref.set_location(cand_name, kind="admin" if matched_cand.get("level") else None)
+                cand_kind = "place" if matched_cand.get("kind") == "place" else ("admin" if matched_cand.get("level") else None)
+                pref.set_location(cand_name, kind=cand_kind)
+                canonical_loc_query = None
                 explanations.append(f"chọn ứng viên '{cand_name}' từ danh sách gợi ý")
         elif pending_loc and not is_pivot and intent != "new_search":
             new_loc = (analysis.patch.location_text or "").strip()
@@ -501,27 +497,53 @@ def interpret_turn(
                 explanations.append(f"ghép địa điểm đang làm rõ '{pending_loc}' với '{loc_region}'")
     explanations.extend([r for r in analysis.priority_reasons if r][:3])
 
+    is_corridor_loc = bool(getattr(analysis.patch, "location_is_corridor", False)) and not pref.has_point
     is_vague_loc = bool(analysis.patch.location_is_vague)
-    if is_vague_loc:
-        if pref.has_point:
+    resolved_corridor_stops: list[str] = []
+    if is_corridor_loc:
+        stops = [str(s).strip() for s in (getattr(analysis.patch, "corridor_stops", None) or []) if s and str(s).strip()][:12]
+        corridor_label = (analysis.patch.location_text or "").strip() or "tuyến giao thông"
+        if len(stops) >= 2:
+            pref.set_location(corridor_label, kind="place")
+            canonical_loc_query = None
+            resolved_corridor_stops = stops
+            vague_info = {"category": None, "region": analysis.patch.location_region} if analysis.patch.location_region else None
+            has_loc = True
+            is_corridor_loc = False
             is_vague_loc = False
         else:
-            patch_loc = (analysis.patch.location_text or "").strip()
-            if patch_loc and analysis.patch.location_kind == "place":
-                pref.set_location(patch_loc, kind="place")
+            pref.clear_location()
+            canonical_loc_query = None
+            vague_info = {
+                "category": corridor_label,
+                "region": analysis.patch.location_region,
+                "is_corridor": True,
+                "corridor_stops": stops,
+            }
+            has_loc = False
+            is_vague_loc = False
+    else:
+        if is_vague_loc:
+            if pref.has_point:
                 is_vague_loc = False
-            elif pref.location_text and analysis.patch.location_kind == "place":
-                is_vague_loc = False
+            else:
+                patch_loc = (analysis.patch.location_text or "").strip()
+                if patch_loc and analysis.patch.location_kind == "place":
+                    pref.set_location(patch_loc, kind="place")
+                    is_vague_loc = False
+                elif pref.location_text and analysis.patch.location_kind == "place":
+                    is_vague_loc = False
 
-    vague_info = None
-    if is_vague_loc:
-        vague_info = {"category": analysis.patch.vague_category, "region": analysis.patch.location_region}
-    elif analysis.patch.location_region:
-        vague_info = {"category": None, "region": analysis.patch.location_region}
+        vague_info = None
+        if is_vague_loc:
+            vague_info = {"category": analysis.patch.vague_category, "region": analysis.patch.location_region}
+        elif analysis.patch.location_region:
+            vague_info = {"category": None, "region": analysis.patch.location_region}
 
-    has_loc = bool(pref.location_text or pref.has_point or pref.district_id or pref.city_id)
+        has_loc = bool(pref.location_text or pref.has_point or pref.district_id or pref.city_id)
+
     needs_budget_clarify = bool(getattr(analysis, "needs_budget_clarification", False))
-    if is_vague_loc or needs_budget_clarify or not has_loc:
+    if is_corridor_loc or is_vague_loc or needs_budget_clarify or not has_loc:
         needs_clarify = True
     else:
         needs_clarify = False
@@ -548,6 +570,8 @@ def interpret_turn(
             needs_clarification=needs_clarify,
             needs_budget_clarification=needs_budget_clarify,
             vague_location_info=vague_info,
+            location_canonical_query=canonical_loc_query if pref.location_text else None,
+            corridor_stops=resolved_corridor_stops,
             matched_skill=active_skills[0] if (multi_has_advisory and active_skills) else None,
             matched_skills=active_skills if multi_has_advisory else [],
             skill_context=_build_skill_context(analysis, pref, active_skills=active_skills) if multi_has_advisory else None,
@@ -566,6 +590,8 @@ def interpret_turn(
         needs_clarification=needs_clarify,
         needs_budget_clarification=needs_budget_clarify,
         vague_location_info=vague_info,
+        location_canonical_query=canonical_loc_query if pref.location_text else None,
+        corridor_stops=resolved_corridor_stops,
         commit=commit,
     )
 

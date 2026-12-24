@@ -42,7 +42,6 @@ from intelligence.payload_builder import (
 from intelligence.understand import interpret_turn
 
 __all__ = [
-    # NLU
     "Priorities",
     "PreferencePatch",
     "TurnAnalysis",
@@ -53,19 +52,15 @@ __all__ = [
     "build_nlu_system_prompt",
     "sanitize_user_text",
     "analyze_turn",
-    # Understand
     "interpret_turn",
-    # Dynamic MCDM
     "CRITERIA",
     "DEFAULT_BASE_WEIGHTS",
     "compute_normalized_weights",
-    # Payload builder
     "compact_room",
     "format_retry_feedback",
     "build_decision_user_message",
     "build_decision_context_message",
     "build_decision_query_message",
-    # Decision
     "FACTOR_VN",
     "DEFAULT_CHECKLIST",
     "fmt_money_short",

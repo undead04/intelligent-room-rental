@@ -14,10 +14,9 @@ from domain.schemas import (
 )
 
 
-# ---------------- UserPreferenceState ----------------
 def test_assigning_amenities_normalizes():
     p = UserPreferenceState()
-    p.amenities = ["máy lạnh", "xyz", "ml", "gác"]          # đúng lỗi cũ: tiếng Việt bị lọc mất
+    p.amenities = ["máy lạnh", "xyz", "ml", "gác"]
     assert p.amenities == [Amenity.AIRCON, Amenity.MEZZANINE]
 
 
@@ -92,7 +91,6 @@ def test_json_roundtrip_serializes_enums_as_values():
     assert UserPreferenceState.model_validate(d) == p
 
 
-# ---------------- RoomItem ----------------
 def _raw(**listing):
     base = {"id": "nhatot_1", "title": "Phòng A", "price_vnd": 2_750_000, "area_m2": 25.0,
             "address_raw": "12 Đường X, Dĩ An", "lat": 10.9, "lng": 106.75, "main_image": "http://img/1.jpg",
@@ -104,20 +102,20 @@ def _raw(**listing):
 def test_room_item_basic_mapping():
     r = RoomItem.from_backend_result(_raw(), rank=1, target_lat=10.9, target_lng=106.75)
     assert r.id == "nhatot_1" and r.priceNum == 2_750_000
-    assert r.price == "2.75 triệu/tháng"                    # nhất quán với format_vnd_million
+    assert r.price == "2.75 triệu/tháng"
     assert r.area_m2 == 25.0 and "25 m²" in r.tags
     assert r.photoCount == 3 and r.address == "12 Đường X, Dĩ An"
     assert r.matchScore == 0.873 and r.match_percent == 87
     assert r.rankText == "Top 1 - Tối ưu nhất"
     assert r.tags[-2:] == ["Giá tốt", "An ninh cao"]
-    assert r.distance == "50m"                              # cùng toạ độ -> sàn 50m
+    assert r.distance == "50m"
 
 
 def test_room_item_does_not_invent_missing_data():
     r = RoomItem.from_backend_result({"listing": {"id": "z", "title": "T", "price_vnd": 0}, "match_score": 0.5})
-    assert r.address == ""                                   # không còn 'Hồ Chí Minh'
-    assert r.photoCount == 0                                 # không còn 4 ảnh ảo
-    assert r.distance == ""                                  # không nhét địa chỉ vào khoảng cách
+    assert r.address == ""
+    assert r.photoCount == 0
+    assert r.distance == ""
     assert r.price == "Thỏa thuận" and r.area_m2 is None
 
 
@@ -128,7 +126,7 @@ def test_room_item_price_string_fallback():
 
 def test_inferred_tags_separate_and_balcony_key_fixed():
     r = RoomItem.from_backend_result(_raw(concept_scores={"aircon": 0.9, "window_balcony": 0.8, "mezzanine": 0.5, "balcony": 0.9}))
-    assert r.inferred_tags == ["Có máy lạnh", "Có ban công"]   # 'balcony' + 'window_balcony' không bị lặp
+    assert r.inferred_tags == ["Có máy lạnh", "Có ban công"]
     assert "Có máy lạnh" not in r.tags
 
 
@@ -149,7 +147,6 @@ def test_match_percent_in_dump():
     assert d["match_percent"] == 50
 
 
-# ---------------- MarketContext / Response ----------------
 def test_market_context_model():
     ctx = MarketContext(area_name="Quận 1", market_min_price=4_000_000, market_min_price_str="4 triệu/tháng", is_market_gap=True)
     assert ctx.area_name == "Quận 1"
@@ -162,7 +159,7 @@ def test_agent_response_accepts_extra_grounding_dict():
     resp = AgentResponse(text_reply="hi", grounding_report=legacy, current_preferences=UserPreferenceState(amenities=["ml"]))
     assert isinstance(resp.grounding_report, GroundingReport)
     assert getattr(resp.grounding_report, "something_new", None) == 7
-    assert resp.model_dump(mode="json")["grounding_report"]["something_new"] == 7   # khoá lạ không mất
+    assert resp.model_dump(mode="json")["grounding_report"]["something_new"] == 7
 
 
 def test_format_vnd_million():
@@ -181,12 +178,10 @@ def test_max_distance_km_in_user_preference_and_patch():
     ctx_str = p.to_context_string()
     assert "- Bán kính tối đa: 3.5 km" in ctx_str
 
-    # Cập nhật patch
     patch = PreferencePatch(max_distance_km=2.0)
     p_updated = apply_patch(p, patch)
     assert p_updated.max_distance_km == 2.0
 
-    # Xóa location -> xóa luôn max_distance_km
     patch_clear = PreferencePatch(clear=["location"])
     p_cleared = apply_patch(p_updated, patch_clear)
     assert p_cleared.max_distance_km is None

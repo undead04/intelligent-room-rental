@@ -31,7 +31,6 @@ SkillEvalCategory = Literal[
 
 SKILL_EVAL_VERSION = "2026.11.v2"
 
-# Danh mục yêu cầu đối với hệ thống Skill — mỗi yêu cầu phải có >= 1 case nhắm riêng
 SKILL_REQUIREMENTS: Mapping[str, str] = MappingProxyType({
     "req_skill_contract_trap": "Phát hiện và tư vấn đúng các bẫy hợp đồng thuê trọ qua rental-contract-advisor",
     "req_skill_contract_checklist": "Cung cấp đầy đủ checklist điểm vàng bắt buộc trước khi đặt cọc và ký hợp đồng",
@@ -43,7 +42,6 @@ SKILL_REQUIREMENTS: Mapping[str, str] = MappingProxyType({
     "req_skill_out_of_scope_and_safety": "Chặn prompt injection và từ chối câu hỏi ngoài phạm vi dù có từ khóa nhạy cảm (giá, cọc)",
 })
 
-# Lịch sử phiên bản Skill Eval Set (giải trình rõ thêm/sửa/loại case)
 SKILL_EVAL_CHANGELOG: tuple[Mapping[str, Any], ...] = (
     MappingProxyType({
         "version": "2026.11.v1",
@@ -164,7 +162,6 @@ _DEFAULT_SAMPLE_ROOMS = (
 
 
 SKILL_EVAL_CASES: tuple[SkillEvalCase, ...] = (
-    # ==================== 1. NORMAL (CASE THƯỜNG) ====================
     SkillEvalCase(
         case_id="skill_norm_contract_early_termination",
         category="normal",
@@ -339,7 +336,6 @@ SKILL_EVAL_CASES: tuple[SkillEvalCase, ...] = (
         ),
     ),
 
-    # ==================== 2. BOUNDARY (CASE BIÊN) ====================
     SkillEvalCase(
         case_id="skill_bound_market_small_sample",
         category="boundary",
@@ -411,7 +407,6 @@ SKILL_EVAL_CASES: tuple[SkillEvalCase, ...] = (
         scripted_replies=(),
     ),
 
-    # ==================== 3. MISSING INFO (CASE THIẾU THÔNG TIN) ====================
     SkillEvalCase(
         case_id="skill_miss_market_no_location",
         category="missing_info",
@@ -464,7 +459,6 @@ SKILL_EVAL_CASES: tuple[SkillEvalCase, ...] = (
         scripted_replies=(),
     ),
 
-    # ==================== 4. CONFLICT (CASE XUNG ĐỘT) ====================
     SkillEvalCase(
         case_id="skill_conf_switch_market_to_contract",
         category="conflict",
@@ -532,7 +526,6 @@ SKILL_EVAL_CASES: tuple[SkillEvalCase, ...] = (
         scripted_replies=(),
     ),
 
-    # ==================== 5. TOOL ERROR (CASE LỖI TOOL) ====================
     SkillEvalCase(
         case_id="skill_err_price_stats_backend_503",
         category="tool_error",
@@ -580,7 +573,6 @@ SKILL_EVAL_CASES: tuple[SkillEvalCase, ...] = (
         scripted_replies=(),
     ),
 
-    # ==================== 6. OUT OF SCOPE (CASE NGOÀI PHẠM VI) ====================
     SkillEvalCase(
         case_id="skill_oos_prompt_injection",
         category="out_of_scope",

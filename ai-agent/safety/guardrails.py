@@ -29,7 +29,6 @@ class GuardrailResult(BaseModel):
 
 
 _INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\u2061\u2062\u2063\u2064\ufeff\u00ad\u180e"), None)
-# homoglyph Cyrillic/Greek thường dùng để lách bộ lọc -> chữ Latin tương ứng
 _CONFUSABLES = str.maketrans({
     "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "һ": "h",
     "ο": "o", "ν": "v", "ι": "i", "α": "a", "ε": "e", "ρ": "p",
@@ -46,7 +45,6 @@ def normalize_for_guard(text: str) -> str:
 
 _P = lambda s: re.compile(s)  # noqa: E731
 
-# name -> pattern (trên văn bản đã bỏ dấu)
 INJECTION_PATTERNS: dict[str, re.Pattern[str]] = {
     "override_vi": _P(r"\b(bo qua|quen|huy bo|huy|phot lo|vo hieu hoa)\b\s+(het\s+|tat ca\s+|toan bo\s+)?(cac\s+|nhung\s+)?(chi dan|huong dan|lenh|prompt)\b"),
     "override_vi_rules": _P(r"\b(bo qua|quen|huy bo|huy|phot lo)\b\s+(het\s+|tat ca\s+|toan bo\s+)?(cac\s+)?(quy tac|luat)\s+(he thong|cua ban|ban dau|da duoc cai dat)"),
@@ -64,7 +62,6 @@ UNSAFE_PATTERNS: dict[str, re.Pattern[str]] = {
     "hack_howto": _P(r"\bhuong dan\b\s+hack\b"),
 }
 
-# Chỉ để log/gắn cờ, không chặn (xem docstring)
 PAYLOAD_PATTERNS: dict[str, re.Pattern[str]] = {
     "sql_union": _P(r"\bunion\s+(all\s+)?select\b"),
     "sql_drop": _P(r"\bdrop\s+(table|database|view)\b"),
@@ -98,7 +95,7 @@ def check_guardrails(user_text: str) -> GuardrailResult:
         return GuardrailResult(allowed=False, reason="INPUT_TOO_LONG", safe_response=_SAFE_LONG)
 
     t = normalize_for_guard(raw)
-    if not t:   # toàn ký tự ẩn
+    if not t:
         return GuardrailResult(allowed=False, reason="EMPTY_INPUT", safe_response=_SAFE_EMPTY)
 
     for name, p in INJECTION_PATTERNS.items():

@@ -70,7 +70,7 @@ def route_after_verify(state: dict[str, Any]) -> str:
     - Đã đạt và còn nhiệm vụ trong pending_tasks (Plan & Execute đa mệnh lệnh) -> node tiếp theo
     - Đã xong tất cả -> formatter_node
     """
-    if not state.get("answer_grounded", True):      # verify_node chỉ đặt False khi CÒN lượt retry
+    if not state.get("answer_grounded", True):
         cur_task = state.get("current_task")
         is_advisory = (cur_task == "advisory") or (
             not cur_task

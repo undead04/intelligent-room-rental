@@ -179,6 +179,7 @@ def main() -> int:
             print("[ERROR] Thiếu biến môi trường HOMIGO_DATABASE_URL để gắn vào Azure Secret.", file=sys.stderr)
             return 1
         geo_key = os.environ.get("HOMIGO_GEOAPIFY_API_KEY", "").strip()
+        google_places_key = os.environ.get("HOMIGO_GOOGLE_PLACES_API_KEY", "").strip()
         default_api_key = os.environ.get("HOMIGO_OPENAI_API_KEY", "").strip()
         require_user_key = os.environ.get("HOMIGO_REQUIRE_USER_API_KEY", "false").strip().lower()
         if require_user_key not in {"true", "false"}:
@@ -279,6 +280,9 @@ def main() -> int:
         if geo_key:
             secrets.append(f"geoapify-api-key={geo_key}")
             env_vars.append("GEOAPIFY_API_KEY=secretref:geoapify-api-key")
+        if google_places_key:
+            secrets.append(f"google-places-api-key={google_places_key}")
+            env_vars.append("GOOGLE_PLACES_API_KEY=secretref:google-places-api-key")
 
         app_exists = run_az(
             az,

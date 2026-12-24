@@ -11,7 +11,6 @@ class RoomTypeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# Alias for Reference
 RoomTypeReference = RoomTypeResponse
 
 
@@ -20,11 +19,11 @@ class RoomType(str, Enum):
     def __str__(self) -> str:
         return str(self.value)
 
-    ROOM = "ROOM"                          # Phòng trọ truyền thống
-    STUDIO = "STUDIO"                      # Căn hộ mini, studio
-    APARTMENT = "APARTMENT"                # Căn hộ chung cư, chung cư dịch vụ
-    SLEEPBOX = "SLEEPBOX"                  # Ký túc xá, sleepbox, giường tầng
-    WHOLE_HOUSE = "WHOLE_HOUSE"            # Nhà nguyên căn
+    ROOM = "ROOM"
+    STUDIO = "STUDIO"
+    APARTMENT = "APARTMENT"
+    SLEEPBOX = "SLEEPBOX"
+    WHOLE_HOUSE = "WHOLE_HOUSE"
 
 
 ROOM_TYPE_CODE_TO_ID: dict[str, int] = {

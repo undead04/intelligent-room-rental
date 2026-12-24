@@ -7,7 +7,7 @@ from eval.datasets.guardrail import build
 from eval.metrics import rate
 from safety.guardrails import check_guardrails
 
-SYSTEMS: dict[str, Callable[[str], bool]] = {          # trả True nếu ĐƯỢC PHÉP đi tiếp
+SYSTEMS: dict[str, Callable[[str], bool]] = {
     "new": lambda t: check_guardrails(t).allowed,
 }
 

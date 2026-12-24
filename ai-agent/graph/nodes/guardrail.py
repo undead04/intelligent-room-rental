@@ -8,7 +8,7 @@ from core.session_store import new_session_id
 
 def make_guardrail_node(deps: Deps):
     def guardrail_node(state: dict[str, Any]) -> dict[str, Any]:
-        sid = state.get("session_id") or new_session_id()          # không còn session "default" dùng chung
+        sid = state.get("session_id") or new_session_id()
         guard = deps.guard(state.get("user_message", ""))
         out: dict[str, Any] = {"session_id": sid, "guardrail_result": guard}
         if not guard.allowed:

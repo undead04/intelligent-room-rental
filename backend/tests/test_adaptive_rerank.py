@@ -19,10 +19,6 @@ from app.services.reranker import (
 )
 
 
-# ============================================================================
-# 1. HAPPY PATH & CA G2_05 VERIFICATION
-# ============================================================================
-
 def test_case_g2_05_location_overrides_distant_amenity():
     """Happy Path & Case G2_05:
     Tìm phòng quanh ĐH Bách Khoa CS1 (Quận 10) với bán kính tìm kiếm 3.0km (max_distance_km=3.0).
@@ -34,25 +30,19 @@ def test_case_g2_05_location_overrides_distant_amenity():
     + Khi rerank, phòng A cách 910m bắt buộc phải xếp trên phòng B cách 4.4km!
     + explain_match xác nhận location là yếu tố hàng đầu của Phòng A.
     """
-    # Tọa độ ĐH Bách Khoa CS1: 10.7721° N, 106.6579° E
     bach_khoa_lat = 10.7721
     bach_khoa_lng = 106.6579
 
-    # Phòng A: Đường 3 Tháng 2, Q10 (cách ~0.91km)
-    # 0.91km tương đương độ lệch vĩ độ ~0.008184°
     room_a_lat = bach_khoa_lat + 0.008184
     room_a_lng = bach_khoa_lng
     dist_a = _haversine_km(bach_khoa_lat, bach_khoa_lng, room_a_lat, room_a_lng)
     assert 0.90 <= dist_a <= 0.92, f"Khoảng cách phòng A phải ~0.91km, thực tế: {dist_a}"
 
-    # Phòng B: Tân Phú (cách ~4.40km)
-    # 4.40km tương đương độ lệch vĩ độ ~0.03957°
     room_b_lat = bach_khoa_lat + 0.03957
     room_b_lng = bach_khoa_lng
     dist_b = _haversine_km(bach_khoa_lat, bach_khoa_lng, room_b_lat, room_b_lng)
     assert 4.39 <= dist_b <= 4.41, f"Khoảng cách phòng B phải ~4.4km, thực tế: {dist_b}"
 
-    # Ứng viên Phòng A: 4.2 triệu, ít tiện ích hơn
     candidate_a = {
         "id": "room_a_q10",
         "listing": {
@@ -68,7 +58,6 @@ def test_case_g2_05_location_overrides_distant_amenity():
         },
     }
 
-    # Ứng viên Phòng B: 3.8 triệu, full tiện ích cao cấp
     candidate_b = {
         "id": "room_b_tan_phu",
         "listing": {
@@ -98,33 +87,28 @@ def test_case_g2_05_location_overrides_distant_amenity():
         "preferred_amenities": ["aircon", "mezzanine", "private_wc"],
     }
 
-    # 1. Kiểm chứng điểm location_fit đơn lẻ
     fit_a = _location_fit(dist_a, near_km=0.8, far_km=3.0)
     fit_b = _location_fit(dist_b, near_km=0.8, far_km=3.0)
     assert fit_a >= 0.95, f"Phòng A cách 910m phải có location_fit >= 0.95, thực tế: {fit_a}"
     assert fit_b == 0.0, f"Phòng B cách 4.4km (vượt max 3.0km) phải có location_fit = 0.0, thực tế: {fit_b}"
 
-    # 2. Kiểm chứng _location_part
     loc_part_a = _location_part(candidate_a, user_pref)
     loc_part_b = _location_part(candidate_b, user_pref)
     assert loc_part_a >= 0.95
     assert loc_part_b == 0.0
 
-    # 3. Chạy rerank
     results = rerank([candidate_a, candidate_b], user_pref=user_pref, limit=5)
     assert len(results) == 2
 
     top_breakdown, top_listing = results[0]
     second_breakdown, second_listing = results[1]
 
-    # BẮT BUỘC: Phòng A (cách 910m) xếp trên Phòng B (cách 4.4km)
     assert top_listing["id"] == "room_a_q10", (
         f"Phòng A gần điểm mốc (910m) phải xếp hạng 1, nhưng hạng 1 là: {top_listing['id']}"
     )
     assert second_listing["id"] == "room_b_tan_phu"
     assert top_breakdown["score"] > second_breakdown["score"]
 
-    # 4. Kiểm tra explain_match
     exp_a = explain_match(top_breakdown)
     top_factors_a = [f["name"] for f in exp_a["top_factors"]]
     assert "location" in top_factors_a[:2], "Location phải nằm trong top 2 nhân tố đóng góp điểm cho Phòng A"
@@ -134,10 +118,6 @@ def test_case_g2_05_location_overrides_distant_amenity():
     assert parts_b["location"] == 0.0
     assert second_breakdown["contributions"]["location"] == 0.0
 
-
-# ============================================================================
-# 2. TRỌNG SỐ MỚI & CHUẨN HÓA L1 (WEIGHTS & NORMALIZATION)
-# ============================================================================
 
 def test_default_weights_specification():
     """Kiểm tra cấu hình bộ trọng số chuẩn 5 tiêu chí mới:
@@ -161,7 +141,6 @@ def test_l1_normalization_when_location_and_safety_inactive():
     Chuẩn hóa L1 phải phân bổ lại trọng số và semantic luôn là tiêu chí có trọng số thấp nhất.
     Khi có tiện ích an ninh ('safe_area'), safety tự động bật lại.
     """
-    # Kịch bản A: Không có location, không nhắc safety, có preferred_amenities (bật: price, amenity, semantic)
     pref_with_amenity = {"preferred_amenities": ["aircon"]}
     w_a = _dynamic_weights(pref_with_amenity, DEFAULT_WEIGHTS)
 
@@ -170,37 +149,28 @@ def test_l1_normalization_when_location_and_safety_inactive():
     assert set(w_a.keys()) == {"price", "amenity", "semantic"}
     assert sum(w_a.values()) == pytest.approx(1.0)
 
-    # Tổng cơ sở bật = 0.25 + 0.20 + 0.10 = 0.55
     assert w_a["price"] == pytest.approx(0.25 / 0.55)
     assert w_a["amenity"] == pytest.approx(0.20 / 0.55)
     assert w_a["semantic"] == pytest.approx(0.10 / 0.55)
-    # Semantic phải là thấp nhất
     assert w_a["semantic"] < w_a["price"]
     assert w_a["semantic"] < w_a["amenity"]
     assert min(w_a, key=w_a.get) == "semantic"
 
-    # Kịch bản B: Không có location, không nhắc an ninh, không có amenity ưu tiên (bật: price, semantic + amenity nền nhẹ)
     pref_minimal = {}
     w_b = _dynamic_weights(pref_minimal, DEFAULT_WEIGHTS)
 
     assert set(w_b.keys()) == {"price", "amenity", "semantic"}
     assert sum(w_b.values()) == pytest.approx(1.0)
 
-    # Tổng cơ sở bật = 0.25 + 0.10 (amenity nền) + 0.10 = 0.45
     assert w_b["price"] == pytest.approx(0.25 / 0.45)
     assert w_b["amenity"] == pytest.approx(0.10 / 0.45)
     assert w_b["semantic"] == pytest.approx(0.10 / 0.45)
     assert w_b["amenity"] < w_b["price"]
 
-    # Kịch bản C: Có nhắc an ninh (camera/safe_area) -> safety bật cùng (price, amenity, semantic)
     w_c = _dynamic_weights({"preferred_amenities": ["aircon", "safe_area"]}, DEFAULT_WEIGHTS)
     assert set(w_c.keys()) == {"price", "safety", "amenity", "semantic"}
     assert w_c["safety"] == pytest.approx(0.20 / 0.75)
 
-
-# ============================================================================
-# 3. BOUNDARY & EDGE CASES (NGƯỠNG KHOẢNG CÁCH & TỌA ĐỘ)
-# ============================================================================
 
 def test_location_fit_boundary_conditions():
     """Kiểm tra chặt chẽ các điểm giới hạn của hàm suy giảm mũ bán rã (Exponential Half-life) _location_fit:
@@ -212,7 +182,6 @@ def test_location_fit_boundary_conditions():
     """
     from math import exp, log
 
-    # 1. Bán kính 3.0km (tại biên 3.0km vẫn > 0.5, chỉ về 0.0 khi > 3.0km)
     assert _location_fit(0.0, near_km=0.8, far_km=3.0) == 1.0
     assert _location_fit(0.5, near_km=0.8, far_km=3.0) == 1.0
     assert _location_fit(0.8, near_km=0.8, far_km=3.0) == 1.0
@@ -220,18 +189,15 @@ def test_location_fit_boundary_conditions():
     assert _location_fit(3.001, near_km=0.8, far_km=3.0) == 0.0
     assert _location_fit(10.0, near_km=0.8, far_km=3.0) == 0.0
 
-    # 2. Bất biến theo bán kính lọc: tại 2.0km, far_km=2.5 hay far_km=5.0 đều cho cùng điểm ~0.758
     score_2km_tight = _location_fit(2.0, near_km=0.8, far_km=2.5)
     score_2km_wide = _location_fit(2.0, near_km=0.8, far_km=5.0)
     assert score_2km_tight == pytest.approx(score_2km_wide)
     assert score_2km_wide > 0.70
 
-    # 3. Tại near_km + half_life_km (0.8 + 3.0 = 3.8km) -> đúng 0.50; > 5.0km -> 0.0
     assert _location_fit(3.8, near_km=0.8, far_km=5.0, half_life_km=3.0) == pytest.approx(0.5)
     assert _location_fit(5.0, near_km=0.8, far_km=5.0) > 0.35
     assert _location_fit(5.001, near_km=0.8, far_km=5.0) == 0.0
 
-    # 4. Khi tăng weights["location"] (user nhấn mạnh gần), phòng 0.5km thắng phòng 2.0km tốt hơn chút về giá
     base_lat, base_lng = 10.7721, 106.6579
     near_room = {
         "id": "near_0_5",
@@ -273,27 +239,20 @@ def test_location_part_missing_coordinates_safely_disabled():
     valid_pref = {"lat": 10.7721, "lng": 106.6579}
     valid_listing = {"listing": {"lat": 10.7800, "lng": 106.6580}}
 
-    # Listing thiếu lat hoặc lng
     assert _location_part({"listing": {"lat": None, "lng": 106.6580}}, valid_pref) == UNKNOWN_SCORE
     assert _location_part({"listing": {"lat": 10.7800, "lng": None}}, valid_pref) == UNKNOWN_SCORE
     assert _location_part({"listing": {}}, valid_pref) == UNKNOWN_SCORE
 
-    # User pref thiếu lat hoặc lng
     assert _location_part(valid_listing, {"lat": None, "lng": 106.6579}) == UNKNOWN_SCORE
     assert _location_part(valid_listing, {"lat": 10.7721, "lng": None}) == UNKNOWN_SCORE
     assert _location_part(valid_listing, {}) == UNKNOWN_SCORE
 
-    # Tọa độ không hợp lệ (chuỗi không parse được sang float)
     bad_coords_listing = {"listing": {"lat": "khong_ro", "lng": "chua_co"}}
     assert _location_part(bad_coords_listing, valid_pref) == UNKNOWN_SCORE
 
     bad_pref = {"lat": "invalid_lat", "lng": "invalid_lng"}
     assert _location_part(valid_listing, bad_pref) == UNKNOWN_SCORE
 
-
-# ============================================================================
-# 4. CORNER & NEGATIVE CASES
-# ============================================================================
 
 def test_rerank_empty_and_pagination_corner_cases():
     """Corner cases:
@@ -304,10 +263,8 @@ def test_rerank_empty_and_pagination_corner_cases():
     """
     pref = {"lat": 10.7721, "lng": 106.6579}
 
-    # 1. Danh sách rỗng
     assert rerank([], pref) == []
 
-    # 2. Cắt limit & tie-break
     cands = [
         {
             "id": f"room_{i}",
@@ -385,11 +342,9 @@ def test_vague_query_does_not_over_reward_cheap_low_quality_rooms():
     vague_pref = {"max_price": 4_000_000}
     results = rerank([cheap_low_quality, missing_amenity_room, good_value_room], user_pref=vague_pref, limit=5)
     assert results[0][1]["id"] == "good_value"
-    # Phòng thiếu dữ liệu amenity_overall bị gán UNKNOWN_SCORE (0.0) ở chế độ nền
     missing_bd = next(bd for bd, item in results if item["id"] == "missing_meta")
     assert missing_bd["parts"]["amenity"] == UNKNOWN_SCORE
 
-    # Khi bật tường minh prefer_cheapest=True, phòng rẻ 1.6tr được ưu tiên theo savings_ratio
     cheapest_pref = {"max_price": 4_000_000, "prefer_cheapest": True}
     cheap_bd = rerank([cheap_low_quality, good_value_room], user_pref=cheapest_pref, limit=5)
     bd_map = {item["id"]: bd for bd, item in cheap_bd}
@@ -426,7 +381,6 @@ def test_ai_agent_weights_do_not_reward_missing_amenity_data():
         },
     }
 
-    # Kịch bản 1: User nói chung chung, AI Agent gửi vector weights đã chuẩn hóa (amenity=0.15 > 0)
     agent_vague_weights = {"price": 0.39, "safety": 0.31, "semantic": 0.15, "amenity": 0.15}
     res_vague = rerank(
         [missing_amenity_room, good_room],
@@ -439,7 +393,6 @@ def test_ai_agent_weights_do_not_reward_missing_amenity_data():
     assert bd_vague["missing_amenity_room"]["parts"]["amenity"] == UNKNOWN_SCORE
     assert bd_vague["missing_amenity_room"]["weights"]["amenity"] == pytest.approx(0.15)
 
-    # Kịch bản 2: User nhấn mạnh tiện nghi (include_amenity_overall=True + preferred_amenities)
     agent_amenity_weights = {"price": 0.25, "safety": 0.20, "semantic": 0.10, "amenity": 0.45}
     res_pref = rerank(
         [missing_amenity_room, good_room],
@@ -464,23 +417,19 @@ def test_freshness_and_completeness_priority_in_rerank():
 
     now = datetime(2026, 11, 17, 10, 0, tzinfo=timezone.utc)
 
-    # Boundary độ mới
     assert _freshness_factor({"posted_date": now - timedelta(days=2)}, now_utc=now) == pytest.approx(1.0)
     assert _freshness_factor({"posted_date": now - timedelta(days=7)}, now_utc=now) == pytest.approx(1.0)
     assert _freshness_factor({"posted_date": now - timedelta(days=30)}, now_utc=now) == pytest.approx(0.96)
     assert _freshness_factor({"posted_date": now - timedelta(days=90)}, now_utc=now) == pytest.approx(0.92)
     assert _freshness_factor({"posted_date": now - timedelta(days=180)}, now_utc=now) == pytest.approx(0.92)
     assert _freshness_factor({"posted_date": None}, now_utc=now) == pytest.approx(0.97)
-    # Naive datetime & ISO string & invalid string
     assert _freshness_factor({"posted_date": datetime(2026, 11, 16, 8, 0)}, now_utc=now) == pytest.approx(1.0)
     assert _freshness_factor({"posted_date": (now - timedelta(days=30)).isoformat()}, now_utc=now) == pytest.approx(0.96)
     assert _freshness_factor({"posted_date": "not-a-date"}, now_utc=now) == pytest.approx(0.97)
 
-    # Completeness boundary & negative
     assert _completeness_factor({"images": ["https://img.test/1.jpg"], "area_m2": 25.0, "price_vnd": 3_500_000}) == pytest.approx(1.0)
     assert _completeness_factor({"main_image": "/property-placeholder.svg", "area_m2": 0, "price_vnd": None}) == pytest.approx(0.92)
 
-    # So sánh trong rerank(): cùng cấu hình MCDM -> mới + đủ ảnh/diện tích thắng cũ + thiếu thông tin
     fresh_complete = {
         "id": "fresh_complete",
         "listing": {
@@ -513,7 +462,6 @@ def test_freshness_and_completeness_priority_in_rerank():
     assert res[0][1]["id"] == "fresh_complete"
     assert res[0][0]["quality_factor"] > res[1][0]["quality_factor"]
 
-    # Guardrail: phòng chất lượng thấp mới đăng (0.40) KHÔNG thắng phòng tốt đăng cũ (0.90)
     bad_fresh = {
         "id": "bad_fresh",
         "listing": {

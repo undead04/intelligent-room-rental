@@ -21,7 +21,6 @@ from core.paths import SKILLS_DIR
 
 logger = logging.getLogger(__name__)
 
-# Thứ tự ưu tiên khi trùng slug: thư mục đứng trước thắng
 SKILL_DIRS: list[Path] = [SKILLS_DIR]
 
 

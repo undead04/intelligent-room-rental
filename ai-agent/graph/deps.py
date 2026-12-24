@@ -21,28 +21,27 @@ from tools.location_service import AdminLookup
 
 @dataclass
 class Deps:
-    sessions: Any                                            # SessionStore: get_or_create_session / commit_turn
-    get_llm: Callable[..., Any]                              # (temperature=None) -> chat model | None
+    sessions: Any
+    get_llm: Callable[..., Any]
     base_prompt: str
     decision_system_prompt: str
-    search_rooms: Callable[[dict[str, Any]], dict[str, Any]]            # args -> {"ok": bool, "data": [...], "error"?}
+    search_rooms: Callable[[dict[str, Any]], dict[str, Any]]
     geocode: Callable[[str, Optional[str]], Optional[dict[str, float]]]
     admin_lookup: AdminLookup
-    consult_skill: Callable[[str, str], dict[str, Any]]                 # (slug, query) -> {"ok", "instructions", "references"}
-    skills: Callable[[], dict[str, Any]]                                # slug -> SkillMetadata
+    consult_skill: Callable[[str, str], dict[str, Any]]
+    skills: Callable[[], dict[str, Any]]
     advice_system_prompt: str = ""
     market_fetcher: Optional[MarketFetcher] = None
     full_price_stats: Optional[Callable[..., Optional[dict[str, Any]]]] = None
-    decision_agent: Optional[Callable[[], Any]] = None                  # factory -> agent.invoke({"messages": [...]}, config=...)
+    decision_agent: Optional[Callable[[], Any]] = None
     guard: Callable[[str], GuardrailResult] = check_guardrails
     enable_critic: bool = False
     trace_store: Optional[TraceStore] = None
     prompt_version: str = PROMPT_VERSION
     skill_version: str = SKILL_VERSION
     model_version: str = ""
-    # --- công tắc cho ablation (mặc định = cấu hình đầy đủ) ---
-    constrained_generation: bool = True           # False: kết quả mới cũng do agent viết tự do
-    verify_answers: bool = True                   # False: vẫn ĐO lỗi (issues) nhưng không retry/không thay thế câu trả lời
+    constrained_generation: bool = True
+    verify_answers: bool = True
     max_answer_retries: int = MAX_GROUNDING_RETRIES
 
     def versions(self) -> dict[str, str]:

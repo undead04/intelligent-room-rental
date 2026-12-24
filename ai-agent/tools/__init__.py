@@ -29,16 +29,13 @@ from tools.registry import (
 )
 
 __all__ = [
-    # http
     "get_client",
     "set_client",
     "unwrap_response",
-    # housing tools
     "search_rooms",
     "get_listing_detail",
     "list_housing_skills",
     "consult_housing_skill",
-    # location service
     "resolve_location",
     "infer_region_from_location_text",
     "infer_region_from_preference",
@@ -46,12 +43,10 @@ __all__ = [
     "Kind",
     "AdminLookup",
     "Geocode",
-    # scopes
     "RETRIEVAL_TOOLS",
     "DETAIL_TOOLS",
     "ADVISORY_TOOLS",
     "ALL_TOOLS",
-    # skills discovery
     "SkillMetadata",
     "discover_housing_skills",
     "skills_catalog_for_prompt",

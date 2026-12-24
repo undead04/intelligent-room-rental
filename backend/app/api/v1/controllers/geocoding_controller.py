@@ -3,15 +3,46 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.schemas.geocode import GeocodeResponse
+from app.schemas.geocode import GeocodeCandidate, GeocodeResponse
 from app.schemas.response import ErrorDTO, ResponseDTO
-from app.services.geocoder import resolve_location
+from app.services.geocoder import is_in_vietnam, resolve_location
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+
+def _db_centroid_fallback(query: str, target_region: Optional[str]) -> Optional[GeocodeCandidate]:
+    """Fallback cuối cùng: suy ra tâm cụm tọa độ từ tin đăng active trong DB (lazy session, an toàn khi DB tắt)."""
+    db = None
+    try:
+        from app.core.database import SessionLocal
+        from app.repositories.location_repository import LocationRepository
+
+        db = SessionLocal()
+        repo = LocationRepository(db)
+        centroid = repo.infer_place_centroid_from_listings(query, target_region=target_region)
+        if not centroid:
+            return None
+        return GeocodeCandidate(
+            name=query.strip(),
+            lat=float(centroid["lat"]),
+            lon=float(centroid["lon"]),
+            formatted_address=str(centroid.get("formatted_address") or query.strip()),
+            provider="ListingsDB",
+        )
+    except Exception:
+        logger.debug("DB centroid fallback unavailable for '%s'", query, exc_info=True)
+        return None
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
 def _geocode_one(query: str, hint: Optional[str]) -> Optional[GeocodeResponse]:
-    result = resolve_location(query, hint)
+    result = resolve_location(query, hint, db_fallback=_db_centroid_fallback)
     if not result:
         return None
     if result.ambiguous:
@@ -25,11 +56,6 @@ def _geocode_one(query: str, hint: Optional[str]) -> Optional[GeocodeResponse]:
         logger.info("Geocoded '%s' to (%f, %f) via %s", query, result.lat, result.lon, result.provider)
     return result
 
-def _is_in_vietnam(lat: float, lon: float) -> bool:
-    """Kiểm tra tọa độ có nằm trong phạm vi Việt Nam không"""
-    return 8.1 <= lat <= 23.4 and 102.1 <= lon <= 109.6
-    
-# ---------- Endpoints ----------
 @router.get(
     "/",
     response_model=ResponseDTO[GeocodeResponse],
@@ -48,7 +74,7 @@ def geocode(
         )
 
     if result.ambiguous:
-        valid_cands = [c for c in result.candidates if _is_in_vietnam(c.lat, c.lon)]
+        valid_cands = [c for c in result.candidates if is_in_vietnam(c.lat, c.lon)]
         if not valid_cands:
             raise HTTPException(
                 status_code=422,
@@ -57,7 +83,7 @@ def geocode(
         result.candidates = valid_cands
         return ResponseDTO[GeocodeResponse](data=result)
 
-    if result.lat is None or result.lon is None or not _is_in_vietnam(result.lat, result.lon):
+    if result.lat is None or result.lon is None or not is_in_vietnam(result.lat, result.lon):
         raise HTTPException(
             status_code=422,
             detail=f"Tọa độ tìm được ngoài Việt Nam: ({result.lat}, {result.lon}). Nhập lại query.",

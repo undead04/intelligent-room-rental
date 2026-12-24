@@ -26,14 +26,12 @@ def test_special_requirements_removal_and_clearing():
         special_requirements=["view Landmark", "gần bờ kè", "hẻm xe hơi"],
     )
 
-    # 1. Xoá từng yêu cầu mềm qua special_requirements_remove
     patch_remove = PreferencePatch(
         special_requirements_remove=["gần bờ kè"],
     )
     p1 = apply_patch(p0, patch_remove)
     assert p1.special_requirements == ["view Landmark", "hẻm xe hơi"]
 
-    # 2. Xoá toàn bộ special_requirements qua clear
     patch_clear = PreferencePatch(clear=["special_requirements"])
     p2 = apply_patch(p1, patch_clear)
     assert p2.special_requirements == []
@@ -44,21 +42,17 @@ def test_preference_history_snapshot_retention():
     s = SessionData("test_snap_sess")
     assert len(s.preference_history) == 0
 
-    # Snapshot 1
     pref1 = UserPreferenceState(location_text="Bình Thạnh", max_price=4_000_000)
     s.record_preference_snapshot(pref1)
     assert len(s.preference_history) == 1
 
-    # Trùng snapshot 1 -> không lưu thừa
     s.record_preference_snapshot(pref1)
     assert len(s.preference_history) == 1
 
-    # Thêm 5 snapshot tiếp theo (tổng 6 cái khác nhau)
     for i in range(2, 7):
         p = UserPreferenceState(location_text=f"Quận {i}", max_price=i * 1_000_000)
         s.record_preference_snapshot(p)
 
-    # Chỉ giữ tối đa 5 snapshots gần nhất
     assert len(s.preference_history) == 5
     assert s.preference_history[-1].location_text == "Quận 6"
     assert s.preference_history[0].location_text == "Quận 2"
@@ -75,7 +69,6 @@ def test_preference_history_persistence(tmp_path):
     sess1.record_preference_snapshot(p)
     store1.commit_turn(sess1, "Tìm phòng Thủ Đức", "Đã tìm thấy phòng", [])
 
-    # Khởi động lại store mới từ cùng file DB
     store2 = PersistentSessionStore(path=db_file)
     sess2 = store2.get_or_create_session("persisted_sess")
     assert len(sess2.preference_history) == 1
@@ -119,7 +112,6 @@ def test_contextual_query_rewriting_precedence():
         amenities=[Amenity.AIRCON, Amenity.MEZZANINE],
     )
 
-    # Khi có semantic_query tự nhiên từ LLM
     q = build_query(
         pref,
         user_text="Tìm phòng gần UIT dưới 5 triệu có máy lạnh, gác lửng, giờ giấc tự do",
@@ -127,7 +119,6 @@ def test_contextual_query_rewriting_precedence():
     )
     assert q == "Phòng trọ gần UIT có máy lạnh, gác lửng, giờ giấc tự do"
 
-    # Khi semantic_query rỗng -> tự động fallback sang Lớp 2 (tổng hợp từ State)
     q_fallback = build_query(
         pref,
         user_text="Thôi dẹp đi",
@@ -180,7 +171,6 @@ def test_multi_turn_goal_retention_end_to_end():
     h = Harness(llm, rooms=[raw_room(1, price=3_800_000)])
     sid = "multi_turn_retention_sess"
 
-    # Lượt 1: Thủ Đức
     h.turn("Tìm phòng trọ ở Thủ Đức dưới 4 triệu có gác lửng, gần bờ kè", session_id=sid)
     s1 = h.sessions.get_or_create_session(sid)
     assert s1.preferences.location_text == "Thủ Đức"
@@ -190,17 +180,15 @@ def test_multi_turn_goal_retention_end_to_end():
     q1 = h.search_calls[0]["query"]
     assert q1 == "Phòng trọ tại Thủ Đức có gác lửng, gần bờ kè"
 
-    # Lượt 2: Quận 7 (Dọn dẹp gác lửng và gần bờ kè của Thủ Đức)
     h.turn("Thử xem bên Quận 7 dưới 5 triệu có ban công xem sao", session_id=sid)
     s2 = h.sessions.get_or_create_session(sid)
     assert s2.preferences.location_text == "Quận 7"
     assert s2.preferences.max_price == 5_000_000
     assert s2.preferences.amenities == [Amenity.WINDOW_BALCONY]
-    assert s2.preferences.special_requirements == []  # Không còn zombie requirement
+    assert s2.preferences.special_requirements == []
     q2 = h.search_calls[1]["query"]
     assert q2 == "Phòng trọ tại Quận 7 có ban công hoặc cửa sổ thoáng"
 
-    # Lượt 3: Quay lại Thủ Đức như lúc đầu + thêm nuôi pet
     h.turn(
         "Thôi bên đó đắt quá, quay lại tìm như lúc đầu ở Thủ Đức đi nhưng thêm điều kiện cho nuôi pet nha",
         session_id=sid,
@@ -213,7 +201,6 @@ def test_multi_turn_goal_retention_end_to_end():
     assert "gần bờ kè" in s3.preferences.special_requirements
     assert len(s3.preference_history) >= 2
 
-    # Kiểm tra câu RAG gửi vào Backend vector-search
     q3 = h.search_calls[2]["query"]
     assert q3 == "Phòng trọ tại Thủ Đức có gác lửng, cho nuôi pet, gần bờ kè"
     assert "Thôi bên đó đắt quá" not in q3

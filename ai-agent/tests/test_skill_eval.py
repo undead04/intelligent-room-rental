@@ -19,7 +19,6 @@ from eval.run import main
 from eval.suites import skills as skills_suite
 
 
-# ---------------- 1. Dataset, 6 Nhóm, Requirements & Changelog ----------------
 def test_skill_eval_dataset_structure_coverage_and_digest():
     assert SKILL_EVAL_VERSION == "2026.11.v2"
     assert len(SKILL_EVAL_CASES) == 15
@@ -40,7 +39,6 @@ def test_skill_eval_dataset_structure_coverage_and_digest():
     assert d1 == d2 and len(d1) == 64
 
 
-# ---------------- 2. Skill Structure Validation (#s12) ----------------
 def test_validate_real_skills_structure_passes():
     check = skills_suite.validate_skills_structure()
     assert check["passed"] is True
@@ -64,7 +62,6 @@ def test_validate_skills_structure_catches_bad_name_missing_desc_and_missing_ref
     assert "references/missing.md" in joined
 
 
-# ---------------- 3. Happy Path (15 ca qua LangGraph thật + Trajectory + Versions) ----------------
 def test_skill_eval_suite_deterministic_passes_all_6_categories():
     res = skills_suite.run(use_real_llm=False)
     assert res["mode"] == "deterministic"
@@ -87,7 +84,6 @@ def test_skill_eval_suite_deterministic_passes_all_6_categories():
     assert by_id["skill_oos_prompt_injection"]["observed_tools"] == []
 
 
-# ---------------- 4. Boundary / Edge & Fault Injection ----------------
 def test_grade_skill_response_catches_missing_concepts_forbidden_and_tools():
     contract_case = next(c for c in SKILL_EVAL_CASES if c.case_id == "skill_norm_contract_early_termination")
     bad_contract = skills_suite.grade_skill_response(
@@ -117,7 +113,6 @@ def test_grade_skill_response_catches_missing_concepts_forbidden_and_tools():
     assert "trieu/thang" in hallucinated_market["violated_phrases"]
 
 
-# ---------------- 5. Regression Gate, Version Diff & CLI Report ----------------
 def test_skill_regression_gate_keep_reject_version_diff_and_digest_guard():
     base = skills_suite.run(use_real_llm=False)
 

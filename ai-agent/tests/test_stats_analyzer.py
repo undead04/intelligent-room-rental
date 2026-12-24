@@ -33,11 +33,6 @@ from eval.stats_analyzer import (
 )
 
 
-# ==============================================================================
-# NHÓM 1: HAPPY PATH (LUỒNG CHUẨN & DỮ LIỆU ĐÃ BIẾT TRƯỚC GIÁ TRỊ)
-# ==============================================================================
-
-
 class TestDescriptiveStatsHappyPath:
     """Kiểm tra độ chính xác toán học của thống kê mô tả với các tập dữ liệu chuẩn."""
 
@@ -54,7 +49,6 @@ class TestDescriptiveStatsHappyPath:
         assert res["q1"] == 2.0
         assert res["q3"] == 4.0
         assert res["iqr"] == 2.0
-        # std của [1, 2, 3, 4, 5] là sqrt(2.5) ~ 1.581
         assert math.isclose(res["std"], 1.581, abs_tol=1e-3)
 
     def test_known_values_even_sample(self):
@@ -98,11 +92,11 @@ class TestPairedTTestHappyPath:
         assert res["mean_diff"] > 2.0
         assert res["std_diff"] > 0
         assert res["se_diff"] > 0
-        assert res["t_stat"] > 5.0  # t-statistic rất cao
+        assert res["t_stat"] > 5.0
         assert res["df"] == 9
         assert res["p_value"] < 0.001
         assert res["is_significant"] is True
-        assert res["cohen_d"] > 1.5  # Large effect size
+        assert res["cohen_d"] > 1.5
 
     def test_confidence_interval_contains_mean_diff(self):
         """Khoảng tin cậy 95% [ci_lower, ci_upper] phải bao trùm mean_diff."""
@@ -113,7 +107,7 @@ class TestPairedTTestHappyPath:
         ci_lower, ci_upper = res["ci_95"]
 
         assert ci_lower < res["mean_diff"] < ci_upper
-        assert ci_lower > 0  # Toàn bộ khoảng tin cậy dương thể hiện cải thiện rõ rệt
+        assert ci_lower > 0
 
 
 class TestWilcoxonSignedRankHappyPath:
@@ -129,7 +123,7 @@ class TestWilcoxonSignedRankHappyPath:
         assert res["n_pairs"] == 10
         assert res["n_nonzero"] == 10
         assert res["w_plus"] > 0
-        assert res["w_minus"] == 0.0  # Toàn bộ chênh lệch đều dương
+        assert res["w_minus"] == 0.0
         assert res["w_stat"] == 0.0
         assert res["z_score"] > 0
         assert res["p_value"] < 0.01
@@ -138,19 +132,13 @@ class TestWilcoxonSignedRankHappyPath:
     def test_wilcoxon_with_tied_ranks(self):
         """Kiểm tra thuật toán xử lý đồng hạng (tie averaging) khi nhiều cặp có cùng độ chênh lệch."""
         baseline = [2.0, 2.0, 3.0, 3.0, 2.0, 1.0]
-        agent = [4.0, 4.0, 5.0, 5.0, 4.0, 3.0]  # Mọi diff đều bằng +2.0
+        agent = [4.0, 4.0, 5.0, 5.0, 4.0, 3.0]
 
         res = wilcoxon_signed_rank_test(baseline, agent)
         assert res["n_nonzero"] == 6
         assert res["w_minus"] == 0.0
-        # 6 hạng đồng hạng từ 1..6 -> rank mỗi phần tử = (1+6)/2 = 3.5 -> tổng w_plus = 21.0
         assert res["w_plus"] == 21.0
         assert res["is_significant"] is True
-
-
-# ==============================================================================
-# NHÓM 2: BOUNDARY & EDGE CASES (DỮ LIỆU BIÊN, RỖNG & ĐỘT BIẾN)
-# ==============================================================================
 
 
 class TestDescriptiveStatsEdgeCases:
@@ -230,7 +218,7 @@ class TestPairedTTestEdgeCases:
     def test_constant_positive_difference(self):
         """Mọi cặp đều có độ chênh lệch không đổi d > 0 -> se_diff=0, t_stat=inf, p_value=0.0001, is_significant=True."""
         baseline = [1.0, 2.0, 3.0, 4.0]
-        agent = [2.0, 3.0, 4.0, 5.0]  # Luôn chênh +1.0
+        agent = [2.0, 3.0, 4.0, 5.0]
 
         res = paired_t_test(baseline, agent)
         assert res["mean_diff"] == 1.0
@@ -242,7 +230,7 @@ class TestPairedTTestEdgeCases:
     def test_constant_negative_difference(self):
         """Mọi cặp đều có độ chênh lệch không đổi d < 0 -> se_diff=0, t_stat=-inf, p_value=0.0001."""
         baseline = [5.0, 4.0, 3.0]
-        agent = [4.0, 3.0, 2.0]  # Luôn chênh -1.0
+        agent = [4.0, 3.0, 2.0]
 
         res = paired_t_test(baseline, agent)
         assert res["mean_diff"] == -1.0
@@ -300,11 +288,6 @@ class TestWilcoxonEdgeCases:
         assert res["is_significant"] is True
 
 
-# ==============================================================================
-# NHÓM 3: IMMUTABILITY & ASCII BOXPLOT RENDERING (BẢO TOÀN TRẠNG THÁI & HIỂN THỊ)
-# ==============================================================================
-
-
 class TestImmutabilityAndRendering:
     """Kiểm tra tính bất biến của mảng đầu vào và độ hợp lệ của chuỗi ASCII Boxplot."""
 
@@ -359,18 +342,12 @@ class TestImmutabilityAndRendering:
         assert "Med:" in boxplot_str
         assert "Mean:" in boxplot_str
 
-        # Các ký tự cấu thành biểu đồ hộp
-        assert "[" in boxplot_str  # Q1
-        assert "]" in boxplot_str  # Q3
-        assert "|" in boxplot_str  # Median / Min / Max
-        assert "=" in boxplot_str  # IQR box body
-        assert "-" in boxplot_str  # Whiskers
-        assert "^" in boxplot_str  # Scale ticks
-
-
-# ==============================================================================
-# NHÓM 4: PIPELINE INTEGRATION & REPORTING (TÍCH HỢP TOÀN DIỆN & BÁO CÁO)
-# ==============================================================================
+        assert "[" in boxplot_str
+        assert "]" in boxplot_str
+        assert "|" in boxplot_str
+        assert "=" in boxplot_str
+        assert "-" in boxplot_str
+        assert "^" in boxplot_str
 
 
 class TestSurveyPipelineAndReporting:
@@ -398,7 +375,6 @@ class TestSurveyPipelineAndReporting:
             assert len(pair["baseline"]) == 30
             assert len(pair["agent"]) == 30
 
-            # Tất cả điểm số nằm trong thang Likert 1-5
             assert all(1.0 <= s <= 5.0 for s in pair["baseline"])
             assert all(1.0 <= s <= 5.0 for s in pair["agent"])
 
@@ -416,7 +392,6 @@ class TestSurveyPipelineAndReporting:
             t_test = q_res["paired_t_test"]
             wilcoxon = q_res["wilcoxon"]
 
-            # Kiểm tra ý nghĩa thống kê vượt trội của Homigo Agent
             assert t_test["mean_diff"] > 0
             assert t_test["t_stat"] > 0
             assert t_test["p_value"] < 0.05
@@ -426,10 +401,9 @@ class TestSurveyPipelineAndReporting:
             assert wilcoxon["p_value"] < 0.05
             assert wilcoxon["is_significant"] is True
 
-        # Kiểm tra phần Overall
         ov_t = res["overall"]["paired_t_test"]
         ov_w = res["overall"]["wilcoxon"]
-        assert ov_t["n"] == 120  # 30 * 4 câu
+        assert ov_t["n"] == 120
         assert ov_t["mean_diff"] > 1.0
         assert ov_t["p_value"] < 0.001
         assert ov_w["p_value"] < 0.001
@@ -446,7 +420,6 @@ class TestSurveyPipelineAndReporting:
         assert "## 3. 📦 Biểu Đồ Phân Vị Trực Quan" in report_md
         assert "## 4. 🎓 Nhận Định Khoa Học & Kết Luận Nghiên Cứu" in report_md
 
-        # Có bảng biểu đối chiếu Q1 -> Q4 và TỔNG THỂ
         for q_key in ["Q1", "Q2", "Q3", "Q4"]:
             assert q_key in report_md
         assert "🏆 **TỔNG THỂ" in report_md

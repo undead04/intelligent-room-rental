@@ -28,7 +28,6 @@ from domain.schemas import (
 )
 
 __all__ = [
-    # schemas
     "RoomItem",
     "TradeOffAnalysis",
     "DecisionInsight",
@@ -39,10 +38,8 @@ __all__ = [
     "format_vnd_million",
     "rank_text",
     "renumber",
-    # enums
     "Amenity",
     "RoomType",
-    # budget
     "MIN_SAMPLE",
     "DORM_THRESHOLD",
     "ROUND_STEP",

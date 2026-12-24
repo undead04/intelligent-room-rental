@@ -2,7 +2,6 @@ import sys
 import time
 from pathlib import Path
 
-# Thêm thư mục backend vào sys.path để import cấu hình DB
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
@@ -27,15 +26,12 @@ def run_migration(rollback: bool = False):
 
         print("[MIGRATION] Bắt đầu thực thi UP MIGRATION...")
 
-        # 1. Tạm thời tăng maintenance_work_mem
         print("  1. Thiết lập maintenance_work_mem = '256MB'...")
         conn.execute(text("SET maintenance_work_mem = '256MB';"))
 
-        # 2. Đảm bảo cột vector có kiểu vector(768)
         print("  2. Đồng bộ kiểu dữ liệu vector(768) cho bảng listing_embeddings...")
         conn.execute(text("ALTER TABLE listing_embeddings ALTER COLUMN vector TYPE vector(768);"))
 
-        # 3. Tạo HNSW Index cho listing_embeddings
         print("  3. Đang tạo HNSW Index (idx_listing_embeddings_vector_hnsw)...")
         t_hnsw = time.time()
         conn.execute(text("""
@@ -47,7 +43,6 @@ def run_migration(rollback: bool = False):
         hnsw_duration = time.time() - t_hnsw
         print(f"     -> HNSW Index hoàn tất ({hnsw_duration:.2f}s)!")
 
-        # 4. Tạo GIN Index cho listings FTS
         print("  4. Đang tạo GIN Index (idx_listings_fts_full)...")
         t_gin = time.time()
         conn.execute(text("""
@@ -60,7 +55,6 @@ def run_migration(rollback: bool = False):
         gin_duration = time.time() - t_gin
         print(f"     -> GIN Index hoàn tất ({gin_duration:.2f}s)!")
 
-        # 5. Kiểm chứng kết quả
         print("\n[MIGRATION] Kiểm tra thông tin các chỉ mục:")
         res = conn.execute(text("""
             SELECT 

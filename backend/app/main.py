@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Gán trực tiếp vào app.state khi Server START
     app.state.embedding_model = EmbeddingModel(
         model_name=settings.EMBEDDING_MODEL_NAME,
         batch_size=settings.EMBEDDING_BATCH_SIZE,
@@ -36,7 +35,6 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # Cleanup khi Server STOP (nếu cần)
     if hasattr(app.state, "embedding_model"):
         del app.state.embedding_model
 
@@ -51,7 +49,6 @@ app = FastAPI(
 )
 
 
-# Exception Handlers
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
@@ -154,21 +151,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
-# Middlewares (thứ tự đăng ký theo cơ chế LIFO: middleware đăng ký sau cùng sẽ được gọi đầu tiên)
-# 1. SQL Injection Middleware
 app.add_middleware(
     SQLInjectionMiddleware,
     enabled=settings.SQL_INJECTION_CHECK_ENABLED,
 )
 
-# 2. Rate Limiting Middleware
 app.add_middleware(
     RateLimitMiddleware,
     requests_per_minute=settings.RATE_LIMIT_PER_MINUTE,
     enabled=settings.RATE_LIMIT_ENABLED,
 )
 
-# 3. CORS Middleware
 if settings.CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
@@ -178,10 +171,8 @@ if settings.CORS_ORIGINS:
         allow_headers=["*"],
     )
 
-# 4. Request Logging & Request-ID Middleware (Nằm ngoài cùng, xử lý đầu tiên khi request tới)
 app.add_middleware(RequestLoggingMiddleware)
 
-# Routes
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 

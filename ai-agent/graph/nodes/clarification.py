@@ -68,6 +68,11 @@ def make_clarification_node(deps: Deps):
             )
         )
         budget_suggestions = _budget_hint_suggestions(pref) if needs_budget else []
+        corridor_stops = (
+            [str(s).strip() for s in (vague.get("corridor_stops") or []) if s and str(s).strip()][:5]
+            if isinstance(vague, dict) and vague.get("is_corridor")
+            else []
+        )
 
         if model is not None:
             if needs_budget:
@@ -77,6 +82,15 @@ def make_clarification_node(deps: Deps):
                     f"Người dùng muốn điều chỉnh/nới/giảm ngân sách nhưng CHƯA nêu mức giá mới cụ thể (ngân sách trần hiện tại: {cur_str}). "
                     f"Hãy hỏi lại thật ngắn gọn xem họ muốn đặt trần ngân sách tối đa khoảng bao nhiêu (ví dụ: {', '.join(budget_suggestions)}) "
                     "và đưa các mức giá gợi ý vào `suggestions`."
+                )
+            elif vague and vague.get("is_corridor"):
+                corridor_label = vague.get("category") or "tuyến giao thông"
+                stops_text = "\n".join(f"{idx}. {s}" for idx, s in enumerate(corridor_stops, 1)) or "(chưa có danh sách ga cụ thể)"
+                guide = (
+                    f"Người dùng muốn tìm phòng dọc theo **{corridor_label}** (tuyến dài gồm nhiều điểm dừng/nhà ga). "
+                    "Hãy giải thích ngắn gọn rằng bạn cần chọn **1 nhà ga / điểm dừng cụ thể** để tìm chính xác bán kính quanh điểm đó, "
+                    f"liệt kê đánh số các lựa chọn gợi ý sau:\n{stops_text}\n"
+                    "và đặt đúng danh sách các điểm dừng đó vào `suggestions` để người dùng bấm chọn hoặc nhắn số thứ tự."
                 )
             elif vague:
                 guide = (
@@ -143,10 +157,27 @@ def make_clarification_node(deps: Deps):
                 else:
                     text = BUDGET_FALLBACK_TEXT
                 suggestions = suggestions or budget_suggestions
+            elif vague and vague.get("is_corridor"):
+                corridor_label = vague.get("category") or "tuyến giao thông"
+                if corridor_stops:
+                    stops_md = "\n".join(f"{idx}. **{s}**" for idx, s in enumerate(corridor_stops, 1))
+                    text = (
+                        f"📍 **{corridor_label}** trải dài qua nhiều khu vực nên mình cần **1 nhà ga / điểm dừng cụ thể** để tìm phòng chính xác.\n\n"
+                        f"{stops_md}\n\n"
+                        "👉 Bạn muốn tìm phòng gần điểm dừng số mấy? Bấm chọn hoặc nhắn số thứ tự cho mình nhé!"
+                    )
+                    suggestions = list(corridor_stops)
+                else:
+                    text = (
+                        f"📍 **{corridor_label}** trải dài qua nhiều khu vực. Bạn cho mình xin **tên 1 nhà ga hoặc điểm đón cụ thể** "
+                        "mà bạn muốn ở gần nhất để mình tìm phòng chính xác nhé!"
+                    )
             else:
                 text = FALLBACK_TEXT
         elif needs_budget and not suggestions:
             suggestions = budget_suggestions
+        elif corridor_stops and not suggestions:
+            suggestions = list(corridor_stops)
         return {"final_text": text, "needs_clarification": True, "retrieved_rooms": [], "follow_up_questions": suggestions}
 
     return clarification_node

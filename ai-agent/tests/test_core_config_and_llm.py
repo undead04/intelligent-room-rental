@@ -36,7 +36,6 @@ def test_single_cloud_model_temperatures_and_cache(monkeypatch):
     assert m_gen.temperature == cfg.LLM_GENERATION_TEMPERATURE == 0.3
     assert m_nlu.temperature == cfg.LLM_NLU_TEMPERATURE == 0.0
 
-    # get_llm cache tách theo temperature nhưng dùng chung 1 model Cloud
     assert get_llm() is get_llm(temperature=0.3)
     assert get_llm(temperature=0.0) is not get_llm(temperature=0.3)
     reset_llm_cache()

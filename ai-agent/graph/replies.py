@@ -84,7 +84,6 @@ def reply_when_no_rooms(state: dict[str, Any], session: Any = None) -> str:
     pref = state.get("preferences") or UserPreferenceState()
     search_args = state.get("last_search_args") or {}
 
-    # 1. Các trường hợp lỗi kỹ thuật / địa giới hành chính hoặc địa điểm chưa định vị được
     if state.get("search_error"):
         return (
             "⚠️ **Sự cố kết nối dữ liệu**\n\n"
@@ -140,7 +139,6 @@ def reply_when_no_rooms(state: dict[str, Any], session: Any = None) -> str:
 
     neighbor_bullets = _format_nearby_bullets(pref, search_args)
 
-    # CASE A: NGÂN SÁCH QUÁ CAO (Luxury Gap / Over-budget)
     is_luxury = user_max is not None and (
         user_max >= 9_000_000
         or (avg_p_val is not None and user_max > avg_p_val * 2.3)
@@ -160,7 +158,6 @@ def reply_when_no_rooms(state: dict[str, Any], session: Any = None) -> str:
             "👉 Bạn muốn Homigo tìm căn hộ cao cấp ở các khu vực lân cận trên, hay muốn hạ mức giá xuống để xem phòng đẹp nhất tại khu này? Nhắn cho mình biết nhé!"
         )
 
-    # CASE B: NGÂN SÁCH QUÁ THẤP (Under-budget / Market Gap)
     is_under_budget = bool(market and market.is_market_gap) or (
         user_max is not None and min_p_val is not None and user_max < min_p_val
     )
@@ -196,7 +193,6 @@ def reply_when_no_rooms(state: dict[str, Any], session: Any = None) -> str:
             "👉 Bạn muốn điều chỉnh theo hướng nào (nâng ngân sách, tìm sleepbox hay đổi sang khu vực lân cận nào ở trên)? Hãy nhắn cho Homigo biết nhé!"
         )
 
-    # CASE C: NGÂN SÁCH PHÙ HỢP NHƯNG 0 PHÒNG (Do Tiện ích khắt khe / Loại phòng)
     amenities = pref.amenities or []
     if len(amenities) >= 2:
         amenity_names = ", ".join(amenity_label(a) for a in amenities)
@@ -212,7 +208,6 @@ def reply_when_no_rooms(state: dict[str, Any], session: Any = None) -> str:
             "👉 Bạn có muốn Homigo tìm phòng có tiện ích nào quan trọng nhất trước, hay muốn mở rộng sang khu vực lân cận nào? Hãy nhắn cho mình biết nhé!"
         )
 
-    # CASE D: PHẠM VI QUÁ HẸP (Giới hạn trong 1 phường) HOẶC PHÒNG TẠM THỜI HẾT
     is_narrow_ward = pref.ward_id is not None or search_args.get("ward_id") is not None
     if is_narrow_ward:
         return (

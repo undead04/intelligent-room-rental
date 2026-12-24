@@ -12,9 +12,6 @@ from tests.e2e_helpers import FakeAgent, FakeLLM, Harness, SKILL, agent_reply, n
 from tests.test_market_price_advisor import _MarketHarness
 
 
-# ===========================================================================
-# Nhóm 1: Happy Path — Các tổ hợp đa mệnh lệnh chạy trọn vẹn trong 1 lượt
-# ===========================================================================
 def test_multi_intent_followup_then_search_runs_followup_before_overwriting_rooms():
     old_rooms = [RoomItem.from_backend_result(raw_room(1, 2_500_000, title="Phòng cũ UIT"), rank=1)]
     new_rooms = [raw_room(10, 3_200_000, title="Phòng mới Dĩ An"), raw_room(11, 3_400_000, title="Phòng mới 2 Dĩ An")]
@@ -45,7 +42,6 @@ def test_multi_intent_followup_then_search_runs_followup_before_overwriting_room
     resp = h.turn("phòng số 1 điện nước sao, xong tìm giúp mình phòng ở Dĩ An dưới 3.5 triệu")
 
     assert len(agent.inputs) == 1
-    # Followup phải nhìn thấy phòng cũ (nhatot_1), KHÔNG phải phòng mới Dĩ An
     followup_ctx = agent.inputs[0]["messages"][0].content
     assert "Phòng cũ UIT" in followup_ctx
     assert "Phòng mới Dĩ An" not in followup_ctx
@@ -146,9 +142,6 @@ def test_multi_intent_search_and_market_price_advisor_executes_both():
     assert "3.6 triệu" in resp.text_reply
 
 
-# ===========================================================================
-# Nhóm 2: Boundary & Edge Cases
-# ===========================================================================
 def test_multi_intent_verify_retry_completes_before_advancing_to_advisory():
     rooms = [raw_room(1, 2_600_000), raw_room(2, 2_800_000)]
     bad_advice = Advice(intro="Chỉ có 1.2 triệu thôi siêu rẻ!", top_reason="ok", comparison="", checklist=[])
@@ -171,7 +164,7 @@ def test_multi_intent_verify_retry_completes_before_advancing_to_advisory():
 
     resp = h.turn("tìm phòng gần UIT dưới 3.5 triệu và hỏi hợp đồng cọc")
 
-    assert llm.count("Advice") == 2  # phải retry Advice trước khi chạy advisory
+    assert llm.count("Advice") == 2
     assert len(h.skill_calls) == 1
     assert "1.2 triệu" not in resp.text_reply
     assert "Phòng phù hợp ngân sách" in resp.text_reply
@@ -200,9 +193,6 @@ def test_multi_intent_followup_with_empty_last_rooms_does_not_crash_and_runs_sea
     assert [r.id for r in resp.rooms] == ["nhatot_3"]
 
 
-# ===========================================================================
-# Nhóm 3: State Mutation & Zero Leakage
-# ===========================================================================
 def test_multi_intent_search_updates_last_rooms_after_followup_step():
     old_rooms = [RoomItem.from_backend_result(raw_room(1, 2_300_000, title="Phòng cũ"), rank=1)]
     new_rooms = [raw_room(5, 3_100_000, title="Phòng mới")]
@@ -225,9 +215,6 @@ def test_multi_intent_search_updates_last_rooms_after_followup_step():
     assert h.session.preferences.location_text == "Dĩ An"
 
 
-# ===========================================================================
-# Nhóm 4: Persistence & Integration Consistency
-# ===========================================================================
 def test_multi_intent_persistence_and_ordered_trace(tmp_path):
     db_path = str(tmp_path / "multi_intent.db")
     store1 = PersistentSessionStore(db_path)
@@ -262,9 +249,6 @@ def test_multi_intent_persistence_and_ordered_trace(tmp_path):
     assert [r.id for r in reloaded.last_rooms] == ["nhatot_8"]
 
 
-# ===========================================================================
-# Nhóm 5: Đảo chiều search -> followup (kể cả từ lượt đầu chưa có last_rooms)
-# ===========================================================================
 def test_multi_intent_search_then_followup_on_turn_1_with_empty_last_rooms():
     new_rooms = [raw_room(10, 3_200_000, title="Phòng mới Dĩ An"), raw_room(11, 3_400_000, title="Phòng 2 Dĩ An")]
     good_advice = Advice(
@@ -398,9 +382,6 @@ def test_multi_intent_search_then_followup_with_zero_rooms_skips_followup_cleanl
     assert resp.searched is True
 
 
-# ===========================================================================
-# Nhóm 6: Tự do hoán vị kể cả advisory đứng đầu / đứng giữa
-# ===========================================================================
 def test_multi_intent_advisory_then_search_runs_advisory_first_and_preserves_order():
     rooms = [raw_room(40, 3_200_000, title="Phòng Dĩ An Mới")]
     good_advice = Advice(
@@ -579,7 +560,6 @@ def test_search_then_followup_with_unconstrained_agent_calls_detail_only_once(mo
 
     resp = h.turn("Tìm căn hộ studio gần Thủ Đức dưới 5 triệu, rồi kiểm tra giúp phòng đầu tiên có bảo vệ 24/7 và thang máy không")
 
-    # get_listing_detail chỉ được gọi ĐÚNG 1 lần ở bước 2 (followup), không bị gọi 2 lần như run_ae681851333f
     assert detail_calls == ["nhatot_10"]
     assert len(agent.inputs) == 2
     step1_ctx = agent.inputs[0]["messages"][0].content

@@ -81,8 +81,6 @@ class ListingService:
         room_type_id: Optional[int],
         last_d: Optional[int] = None,
     ) -> PriceStatsResponse:
-        # Demo fallback: cố định mốc thời gian về tháng 10/2026 do chưa cập nhật dữ liệu mới
-        # now = datetime.now(timezone.utc)
         now = datetime(2026, 11, 10, 23, 59, 59, tzinfo=timezone.utc)
         current_month, prev_month = month_boundaries(now)
         since_date = (now - timedelta(days=last_d)) if (last_d is not None and last_d > 0) else None
@@ -97,11 +95,9 @@ class ListingService:
         if room_type_id is not None:
             base_filters.append(Listing.room_type_id == room_type_id)
 
-        # 1. Thống kê tổng quan: nếu có last_d thì lọc theo N ngày gần nhất, ngược lại lấy tất cả
         eff_filters = list(base_filters) + ([Listing.posted_date >= since_date] if since_date else [])
         total_count, overall_avg, overall_min, overall_max = self.repository.price_aggregates(eff_filters)
 
-        # 2. Thống kê biến động giá & tăng trưởng tin theo chu kỳ tháng
         cur_filters = list(base_filters) + [Listing.posted_date >= current_month]
         prev_filters = list(base_filters) + [Listing.posted_date >= prev_month, Listing.posted_date < current_month]
         _, cur_avg = self.repository.count_and_average(cur_filters)
@@ -264,6 +260,7 @@ class ListingService:
         model_embedding: EmbeddingModel,
         lat: Optional[float] = None,
         lng: Optional[float] = None,
+        anchors: Optional[list[dict[str, Any]]] = None,
         amenities: Optional[list[AmenityCode]] = None,
         preferred_amenities: Optional[list[AmenityCode]] = None,
         weights: Optional[dict[str, float]] = None,
@@ -301,6 +298,7 @@ class ListingService:
             "max_area": max_area,
             "lat": lat,
             "lng": lng,
+            "anchors": anchors,
             "max_distance_km": max_distance_km,
             "amenities": amenities,
             "excluded_room_types": excluded_room_types,
@@ -318,9 +316,24 @@ class ListingService:
         if not candidates:
             return []
 
-        # Kiểm chứng kép an toàn: loại bỏ triệt để các ứng viên vượt max_distance_km
-        if lat is not None and lng is not None and max_distance_km:
+        spatial_points: list[tuple[float, float]] = []
+        if anchors:
+            for item in anchors:
+                if not isinstance(item, dict):
+                    continue
+                a_lat, a_lng = item.get("lat"), item.get("lng")
+                if a_lat is None or a_lng is None:
+                    continue
+                try:
+                    spatial_points.append((float(a_lat), float(a_lng)))
+                except (ValueError, TypeError):
+                    continue
+        elif lat is not None and lng is not None:
+            spatial_points.append((float(lat), float(lng)))
+
+        if spatial_points and max_distance_km:
             valid_candidates = []
+            max_d = float(max_distance_km)
             for cand in candidates:
                 cand_obj = cand.get("listing", cand) if isinstance(cand, dict) else cand
                 c_lat = getattr(cand_obj, "lat", None)
@@ -331,8 +344,9 @@ class ListingService:
                     c_lng = cand_obj.get("lng")
                 try:
                     if c_lat is not None and c_lng is not None:
-                        d_km = _haversine_km(lat, lng, float(c_lat), float(c_lng))
-                        if d_km <= float(max_distance_km):
+                        c_lat_f, c_lng_f = float(c_lat), float(c_lng)
+                        d_km = min(_haversine_km(p_lat, p_lng, c_lat_f, c_lng_f) for p_lat, p_lng in spatial_points)
+                        if d_km <= max_d:
                             valid_candidates.append(cand)
                 except (ValueError, TypeError):
                     continue
@@ -344,6 +358,7 @@ class ListingService:
         user_pref: dict[str, object] = {
             "lat": lat,
             "lng": lng,
+            "anchors": anchors,
             "max_distance_km": max_distance_km,
             "amenities": amenities,
             "preferred_amenities": preferred_amenities,
@@ -373,6 +388,8 @@ class ListingService:
                 listing=ListingResponse.model_validate(_unwrap(listing)),
                 match_score=float(breakdown["score"]), # type: ignore
                 explain_match=explain_match(breakdown), # type: ignore
+                nearest_anchor=str(breakdown["nearest_anchor"]) if breakdown.get("nearest_anchor") else None,
+                distance_km=float(breakdown["distance_km"]) if breakdown.get("distance_km") is not None else None, # type: ignore
             )
             for breakdown, listing in reranked
         ]

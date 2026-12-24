@@ -144,6 +144,7 @@ def vector_search_listings(
         model_embedding=embedding_model,
         lat=body.lat,
         lng=body.lng,
+        anchors=[a.model_dump() for a in body.anchors] if body.anchors else None,
         amenities=body.amenities,
         preferred_amenities=body.preferred_amenities,
         weights=body.weights,

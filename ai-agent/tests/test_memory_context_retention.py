@@ -77,7 +77,6 @@ def test_budget_adjustment_two_way_cheaper_and_higher():
     session = SessionData("test_budget_adj")
     session.preferences = UserPreferenceState(location_text="UIT", max_price=4_000_000.0)
 
-    # 1. NLU hiểu ý định tìm rẻ hơn -> đặt priorities.price='high', giữ nguyên ngân sách 4tr, multiplier giá = 2.0
     model_cheaper = FakeLLM().on(
         TurnAnalysis,
         TurnAnalysis(
@@ -92,7 +91,6 @@ def test_budget_adjustment_two_way_cheaper_and_higher():
     assert plan_cheaper.multipliers.get("price") == 2.0
     assert any("giá rẻ" in exp for exp in plan_cheaper.weight_explanations)
 
-    # 2. Câu chỉ so sánh/than phiền có chữ 'mắc hơn' nhưng NLU không tăng priorities -> không tự ép amenity=1.8
     model_complaint = FakeLLM().on(
         TurnAnalysis,
         TurnAnalysis(
@@ -105,7 +103,6 @@ def test_budget_adjustment_two_way_cheaper_and_higher():
     assert plan_complaint.preferences.max_price == 4_000_000.0
     assert plan_complaint.multipliers.get("amenity") == 1.0
 
-    # 3. NLU hiểu ý định nâng chất lượng tiện nghi -> đặt priorities.amenity='high' (2.0)
     model_higher = FakeLLM().on(
         TurnAnalysis,
         TurnAnalysis(
@@ -128,31 +125,27 @@ def test_session_focus_rank_retention_and_persistence(tmp_path):
     store = PersistentSessionStore(path=db_path)
     sess = store.get_or_create_session("focus_sess")
 
-    # Giả lập lượt 1 đề xuất 3 phòng
     r1, r2, r3 = room(1), room(2), room(3)
     store.commit_turn(sess, "tìm phòng", "đây là các phòng", [r1, r2, r3], searched=True)
     assert sess.focused_room_rank is None
 
-    # Lượt 2: Người dùng hỏi phòng 2 -> set focused_room_rank = 2
     sess.focused_room_rank = 2
     store.commit_turn(sess, "phòng số 2 có ban công không", "phòng 2 có ban công", [], searched=False)
 
-    # Khởi động lại store mới từ file DB -> focused_room_rank phải còn nguyên = 2
     store2 = PersistentSessionStore(path=db_path)
     sess2 = store2.get_or_create_session("focus_sess")
     assert sess2.focused_room_rank == 2
 
-    # Lượt 3: Người dùng hỏi "tiền cọc mấy tháng" (không nhắc lại số 2) -> interpret_turn phải kế thừa rank 2
     fake_model = FakeLLM().on(
         TurnAnalysis,
         TurnAnalysis(
             intent="room_followup",
-            referenced_room_rank=None,  # LLM không bắt được số vì user không nói
+            referenced_room_rank=None,
         ),
     )
     plan = interpret_turn("tiền cọc ở đây mấy tháng vậy anh?", sess2, fake_model)
     assert plan.is_followup is True
-    assert plan.focus_rank == 2  # Kế thừa đúng phòng số 2!
+    assert plan.focus_rank == 2
 
 
 def test_compact_history_tuples():

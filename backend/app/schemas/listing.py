@@ -18,28 +18,25 @@ class AmenityCode(str, Enum):
     def __str__(self) -> str:
         return str(self.value)
 
-    # 1. Tiện ích phòng cốt lõi (Core Amenities)
-    PRIVATE_WC = "private_wc"              # WC riêng, khép kín
-    AIRCON = "aircon"                      # Máy lạnh, điều hòa
-    MEZZANINE = "mezzanine"                # Gác lửng, gác xép
-    KITCHEN = "kitchen"                    # Kệ bếp, khu nấu ăn riêng
-    FRIDGE = "fridge"                      # Tủ lạnh
-    WASHING_MACHINE = "washing_machine"    # Máy giặt (chung hoặc riêng)
-    WINDOW_BALCONY = "window_balcony"      # Ban công hoặc cửa sổ thoáng
-    FURNITURE = "furniture"                # Đầy đủ nội thất (giường, tủ, bàn học...)
-    PARKING = "parking"                    # Chỗ để xe trong nhà / hầm xe
-    ELEVATOR = "elevator"                  # Thang máy
+    PRIVATE_WC = "private_wc"
+    AIRCON = "aircon"
+    MEZZANINE = "mezzanine"
+    KITCHEN = "kitchen"
+    FRIDGE = "fridge"
+    WASHING_MACHINE = "washing_machine"
+    WINDOW_BALCONY = "window_balcony"
+    FURNITURE = "furniture"
+    PARKING = "parking"
+    ELEVATOR = "elevator"
 
-    # 2. Quy định & Lối sống (Rules & Lifestyle)
-    FREE_HOURS = "free_hours"              # Giờ giấc tự do (không khóa cổng)
-    NO_SHARED_LANDLORD = "no_shared_landlord"  # Không chung chủ
-    PET_ALLOWED = "pet_allowed"            # Cho phép nuôi thú cưng (chó, mèo)
+    FREE_HOURS = "free_hours"
+    NO_SHARED_LANDLORD = "no_shared_landlord"
+    PET_ALLOWED = "pet_allowed"
 
-    # 3. An toàn & An ninh (Safety)
-    FINGERPRINT_LOCK = "fingerprint_lock"  # Khóa vân tay, cổng thẻ từ
-    CAMERA = "camera"                      # Camera an ninh 24/7
-    GUARD = "guard"                        # Bảo vệ trực cổng 24/7
-    SAFE_AREA = "safe_area"                # Khu vực an ninh, yên tĩnh
+    FINGERPRINT_LOCK = "fingerprint_lock"
+    CAMERA = "camera"
+    GUARD = "guard"
+    SAFE_AREA = "safe_area"
 
 
 class ListingResponse(BaseModel):
@@ -143,6 +140,14 @@ class ListingIdsRequest(BaseModel):
     )
 
 
+class AnchorPoint(BaseModel):
+    """Tọa độ một điểm mốc (vd: ga Metro) dùng cho tìm kiếm đa điểm."""
+
+    name: str = Field(..., min_length=1, max_length=150)
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lng: float = Field(..., ge=-180.0, le=180.0)
+
+
 class VectorSearchBody(BaseModel):
     """Request Body cho tìm kiếm Vector Embedding kèm Rerank đa tiêu chí.
     Toàn bộ tham số được truyền trực tiếp qua JSON Body.
@@ -156,6 +161,11 @@ class VectorSearchBody(BaseModel):
     )
     lat: Optional[float] = Field(None, ge=-90.0, le=90.0, description="Vĩ độ mục tiêu người dùng")
     lng: Optional[float] = Field(None, ge=-180.0, le=180.0, description="Kinh độ mục tiêu người dùng")
+    anchors: Optional[list[AnchorPoint]] = Field(
+        default=None,
+        max_length=20,
+        description="Danh sách nhiều điểm mốc (vd các ga Metro) để tìm quanh bất kỳ điểm mốc nào gần nhất",
+    )
     max_distance_km: Optional[float] = Field(default=8.0, ge=0.5, le=50.0, description="Bán kính tìm kiếm tối đa quanh toạ độ (km)")
     city_id: Optional[int] = Field(None, ge=1, description="ID Tỉnh/Thành phố")
     district_id: Optional[int] = Field(None, ge=1, description="ID Quận/Huyện")
@@ -243,6 +253,8 @@ class VectorSearchResult(BaseModel):
     listing: ListingResponse
     match_score: float
     explain_match: Optional[dict[str, object]] = None
+    nearest_anchor: Optional[str] = None
+    distance_km: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 

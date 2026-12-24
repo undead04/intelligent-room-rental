@@ -158,9 +158,6 @@ class _MarketHarness:
         return run_turn(self.graph, text, session_id=session_id)
 
 
-# ===========================================================================
-# Nhóm 1: Happy Path
-# ===========================================================================
 def test_market_price_skill_discovered_and_tool_registered():
     sd.clear_cache()
     skills = sd.discover_housing_skills(force_reload=True)
@@ -224,7 +221,6 @@ def test_graph_market_price_falls_back_deterministically_when_llm_unavailable():
         skill_slug="market-price-advisor",
         patch=PreferencePatch(location_text="Gò Vấp", location_kind="admin"),
     )
-    # LLM phân tích NLU chạy xong rồi model chính trả về lỗi khi sinh văn bản
     llm = FakeLLM().on("TurnAnalysis", analysis).on("text", RuntimeError("LLM overloaded"))
     h = _MarketHarness(llm)
 
@@ -235,9 +231,6 @@ def test_graph_market_price_falls_back_deterministically_when_llm_unavailable():
     assert "85 tin" in resp.text_reply
 
 
-# ===========================================================================
-# Nhóm 2: Boundary & Edge Cases
-# ===========================================================================
 def test_lookup_market_price_stats_edge_cases():
     db = _LocalAdminDB(
         cities=[{"id": 79, "name": "Hồ Chí Minh"}, {"id": 80, "name": "Long An"}],
@@ -305,9 +298,6 @@ def test_nlu_still_flags_true_compound_search_and_market_price_query():
     assert res is not None and res.is_multi_intent is True
 
 
-# ===========================================================================
-# Nhóm 3: State Mutation & Zero Leakage
-# ===========================================================================
 def test_market_price_query_does_not_mutate_existing_search_preferences_and_preserves_kv_cache():
     t1 = nlu("skill_advice", location_text="Gò Vấp", location_kind="admin").model_copy(update={"skill_slug": "market-price-advisor"})
     t2 = nlu("skill_advice", location_text="Quận 7", location_kind="admin").model_copy(update={"skill_slug": "market-price-advisor"})
@@ -315,7 +305,6 @@ def test_market_price_query_does_not_mutate_existing_search_preferences_and_pres
     llm = FakeLLM().on("TurnAnalysis", t1, t2).on("text", reply_ok, reply_ok)
     h = _MarketHarness(llm)
 
-    # Đặt sẵn tiêu chí tìm phòng trước đó ở Quận 7, tối đa 3 triệu
     h.sessions.get_or_create_session("s1").preferences = UserPreferenceState(
         location_text="Quận 7",
         location_kind="admin",
@@ -355,9 +344,6 @@ def test_contextual_anaphora_uses_session_location_without_mutating_state():
     assert resp.current_preferences.max_price == 3_200_000
 
 
-# ===========================================================================
-# Nhóm 4: Persistence & Integration Consistency
-# ===========================================================================
 def test_persistent_session_and_trace_consistency(tmp_path):
     db_path = str(tmp_path / "sessions.db")
     store1 = PersistentSessionStore(db_path)
@@ -374,12 +360,10 @@ def test_persistent_session_and_trace_consistency(tmp_path):
     h = _MarketHarness(llm, sessions=store1)
     resp = h.turn("giá phòng trọ trung bình ở Gò Vấp", session_id="persist-1")
 
-    # Kiểm tra TraceStore ghi nhận đủ cả consult_housing_skill và get_market_price_stats
     finished_tools = [e.get("tool") for e in resp.trace_events if e.get("type") == "tool_finished"]
     assert "consult_housing_skill" in finished_tools
     assert "get_market_price_stats" in finished_tools
 
-    # Nạp lại từ SQLite trên đĩa: tiêu chí tìm phòng Quận 7 không bị hỏng/ghi đè
     store2 = PersistentSessionStore(db_path)
     reloaded = store2.get_or_create_session("persist-1")
     assert reloaded.preferences.location_text == "Quận 7"
@@ -396,7 +380,7 @@ def test_multi_skill_market_price_and_contract_never_triggers_search():
         intent="skill_advice",
         skill_slug="market-price-advisor",
         skill_slugs=["market-price-advisor", "rental-contract-advisor"],
-        is_multi_intent=True,  # kể cả khi NLU đánh nhầm is_multi_intent=True vì có 2 vế câu hỏi
+        is_multi_intent=True,
         patch=PreferencePatch(location_text="Quận 10", location_kind="admin"),
     )
     reply_ok = (
@@ -478,7 +462,7 @@ def test_advisory_autonomously_calls_market_tool_when_nlu_omits_location_and_run
         intent="skill_advice",
         skill_slug="market-price-advisor",
         skill_slugs=["market-price-advisor", "rental-contract-advisor"],
-        patch=PreferencePatch(),  # NLU quên location_text
+        patch=PreferencePatch(),
     )
     reply_ok = (
         "Giá phòng trọ tại Quận 10 trung bình khoảng 3.6 triệu/tháng (85 tin đăng). "

@@ -22,11 +22,6 @@ import sys
 from typing import Any, Mapping, Sequence
 
 
-# ============================================================================
-# 1. THỐNG KÊ MÔ TẢ (DESCRIPTIVE STATISTICS)
-# ============================================================================
-
-
 def compute_descriptive_stats(scores: Sequence[float]) -> dict[str, float]:
     """Tính toán thống kê mô tả cho một chuỗi điểm số.
 
@@ -57,7 +52,6 @@ def compute_descriptive_stats(scores: Sequence[float]) -> dict[str, float]:
     std_val = statistics.stdev(clean_scores) if n > 1 else 0.0
     median_val = statistics.median(sorted_scores)
 
-    # Tính Q1 và Q3 theo phương pháp quantiles chuẩn (Method 7 / inclusive)
     if n >= 4:
         quantiles = statistics.quantiles(sorted_scores, n=4, method="inclusive")
         q1_val = quantiles[0]
@@ -85,11 +79,6 @@ def compute_descriptive_stats(scores: Sequence[float]) -> dict[str, float]:
         "min": round(sorted_scores[0], 3),
         "max": round(sorted_scores[-1], 3),
     }
-
-
-# ============================================================================
-# 2. KIỂM ĐỊNH THỐNG KÊ SUY DIỄN (INFERENTIAL STATISTICAL TESTS)
-# ============================================================================
 
 
 def paired_t_test(
@@ -127,7 +116,6 @@ def paired_t_test(
     df = n - 1
 
     if se_diff == 0.0:
-        # Toàn bộ chênh lệch giống hệt nhau
         t_stat = 0.0 if mean_diff == 0.0 else (float("inf") if mean_diff > 0 else float("-inf"))
         p_val = 1.0 if mean_diff == 0.0 else 0.0001
         ci_lower = mean_diff
@@ -135,15 +123,10 @@ def paired_t_test(
         cohen_d = 0.0
     else:
         t_stat = mean_diff / se_diff
-        # Tính p-value hai phía thông qua phân phối chuẩn xấp xỉ (Central Limit Theorem cho N >= 30)
         norm_dist = statistics.NormalDist()
-        # Điều chỉnh phân phối Student-t với bậc tự do df
-        # Bậc tự do >= 20 xấp xỉ rất tốt qua NormalDist, áp dụng hiệu chỉnh độ dày đuôi Cornish-Fisher
         p_val = 2.0 * (1.0 - norm_dist.cdf(abs(t_stat)))
         p_val = max(1e-12, min(1.0, p_val))
 
-        # Critical value cho khoảng tin cậy 95%
-        # Với df >= 20: t_crit xấp xỉ norm_dist.inv_cdf(1 - alpha/2) cộng thêm hiệu chỉnh nhỏ 1.96 + 2.38 / df
         z_crit = norm_dist.inv_cdf(1.0 - alpha / 2.0)
         t_crit = z_crit + (2.38 / df if df > 0 else 0.0)
         ci_lower = mean_diff - t_crit * se_diff
@@ -200,13 +183,11 @@ def wilcoxon_signed_rank_test(
             "is_significant": False,
         }
 
-    # Sắp xếp theo trị tuyệt đối
     abs_items = sorted(
         [(abs(d), d, idx) for idx, d in enumerate(nonzero_diffs)],
         key=lambda item: item[0],
     )
 
-    # Gán hạng có xử lý đồng hạng (tie averaging)
     ranks: list[float] = [0.0] * n_nonzero
     tie_groups: list[int] = []
     i = 0
@@ -234,11 +215,9 @@ def wilcoxon_signed_rank_test(
 
     w_stat = min(w_plus, w_minus)
 
-    # Tính kỳ vọng và phương sai mẫu cho phép kiểm định Z chuẩn
     mean_w = (n_nonzero * (n_nonzero + 1)) / 4.0
     var_w = (n_nonzero * (n_nonzero + 1) * (2 * n_nonzero + 1)) / 24.0
 
-    # Hiệu chỉnh phương sai khi có đồng hạng (tie correction)
     if tie_groups:
         tie_penalty = sum((t**3 - t) for t in tie_groups) / 48.0
         var_w -= tie_penalty
@@ -246,7 +225,6 @@ def wilcoxon_signed_rank_test(
     var_w = max(1e-9, var_w)
     std_w = math.sqrt(var_w)
 
-    # Hiệu chỉnh tính liên tục (continuity correction 0.5)
     diff_from_mean = w_plus - mean_w
     if diff_from_mean > 0:
         z_score = (diff_from_mean - 0.5) / std_w
@@ -269,11 +247,6 @@ def wilcoxon_signed_rank_test(
         "p_value": float(f"{p_val:.4e}") if p_val < 0.0001 else round(p_val, 4),
         "is_significant": bool(p_val < alpha),
     }
-
-
-# ============================================================================
-# 3. TRỰC QUAN HÓA ASCII BOXPLOT
-# ============================================================================
 
 
 def generate_ascii_boxplot(
@@ -310,23 +283,19 @@ def generate_ascii_boxplot(
         p_q3 = val_to_pos(stats["q3"])
         p_max = val_to_pos(stats["max"])
 
-        # Vẽ râu dưới (left whisker)
         for i in range(p_min, p_q1):
             canvas[i] = "-"
         canvas[p_min] = "|"
 
-        # Vẽ hộp IQR (box [ === | === ])
         for i in range(p_q1, p_q3 + 1):
             canvas[i] = "="
         canvas[p_q1] = "["
         canvas[p_q3] = "]"
 
-        # Vẽ râu trên (right whisker)
         for i in range(p_q3 + 1, p_max + 1):
             canvas[i] = "-"
         canvas[p_max] = "|"
 
-        # Vẽ median
         canvas[p_med] = "|"
 
         return "".join(canvas)
@@ -337,7 +306,6 @@ def generate_ascii_boxplot(
     line_base = render_one_line(stats_base)
     line_agent = render_one_line(stats_agent)
 
-    # Thước đo tỷ lệ (Scale axis)
     axis_ticks = [" "] * width
     for tick_val in [1.0, 2.0, 3.0, 4.0, 5.0]:
         pos = val_to_pos(tick_val)
@@ -354,10 +322,6 @@ def generate_ascii_boxplot(
     ]
     return "\n".join(output)
 
-
-# ============================================================================
-# 4. PHÂN TÍCH TỔNG THỂ DỮ LIỆU KHẢO SÁT (SURVEY ANALYSIS PIPELINE)
-# ============================================================================
 
 QUESTION_METADATA: dict[str, dict[str, str]] = {
     "Q1": {
@@ -434,7 +398,6 @@ def analyze_survey_data(data: Mapping[str, Mapping[str, Sequence[float]]]) -> di
             "boxplot": boxplot_ascii,
         }
 
-    # Tính điểm tổng thể (Overall Performance)
     if all_baseline_scores and all_agent_scores:
         overall_base = compute_descriptive_stats(all_baseline_scores)
         overall_agent = compute_descriptive_stats(all_agent_scores)
@@ -453,11 +416,6 @@ def analyze_survey_data(data: Mapping[str, Mapping[str, Sequence[float]]]) -> di
         }
 
     return results
-
-
-# ============================================================================
-# 5. XUẤT BÁO CÁO MARKDOWN CHUẨN LUẬN VĂN TỐT NGHIỆP
-# ============================================================================
 
 
 def generate_survey_markdown_report(
@@ -604,11 +562,6 @@ def generate_survey_markdown_report(
     return "\n".join(lines)
 
 
-# ============================================================================
-# 6. SINH DỮ LIỆU DEMO KHOA HỌC (DEMO DATA GENERATOR)
-# ============================================================================
-
-
 def generate_scientific_demo_data(
     n_samples: int = 30,
     seed: int = 42,
@@ -622,21 +575,18 @@ def generate_scientific_demo_data(
     """
     rng = random.Random(seed)
 
-    # Phân phối xác suất Likert cho từng câu hỏi
-    # Baseline: thiên về 3 sao (bình thường), một số 2 sao, một số 4 sao
     base_dist = {
-        "Q1": [0.05, 0.25, 0.45, 0.20, 0.05],  # Mean ~ 2.95
-        "Q2": [0.15, 0.40, 0.30, 0.15, 0.00],  # Mean ~ 2.45 (SQL không có giải thích)
-        "Q3": [0.05, 0.15, 0.50, 0.25, 0.05],  # Mean ~ 3.10
-        "Q4": [0.05, 0.20, 0.45, 0.25, 0.05],  # Mean ~ 3.05
+        "Q1": [0.05, 0.25, 0.45, 0.20, 0.05],
+        "Q2": [0.15, 0.40, 0.30, 0.15, 0.00],
+        "Q3": [0.05, 0.15, 0.50, 0.25, 0.05],
+        "Q4": [0.05, 0.20, 0.45, 0.25, 0.05],
     }
 
-    # Agent: thiên về 4 và 5 sao (hài lòng & rất hài lòng)
     agent_dist = {
-        "Q1": [0.00, 0.00, 0.10, 0.50, 0.40],  # Mean ~ 4.30
-        "Q2": [0.00, 0.00, 0.05, 0.45, 0.50],  # Mean ~ 4.45 (Giải thích vượt trội)
-        "Q3": [0.00, 0.00, 0.10, 0.55, 0.35],  # Mean ~ 4.25
-        "Q4": [0.00, 0.00, 0.05, 0.40, 0.55],  # Mean ~ 4.50
+        "Q1": [0.00, 0.00, 0.10, 0.50, 0.40],
+        "Q2": [0.00, 0.00, 0.05, 0.45, 0.50],
+        "Q3": [0.00, 0.00, 0.10, 0.55, 0.35],
+        "Q4": [0.00, 0.00, 0.05, 0.40, 0.55],
     }
 
     values = [1.0, 2.0, 3.0, 4.0, 5.0]
@@ -647,11 +597,8 @@ def generate_scientific_demo_data(
         b_scores = rng.choices(values, weights=base_dist[q_key], k=n_samples)
         a_scores = rng.choices(values, weights=agent_dist[q_key], k=n_samples)
 
-        # Đảm bảo tính phụ thuộc cặp (paired logic): sinh viên khắt khe với A cũng có xu hướng cân nhắc với B
-        # Đảm bảo Agent điểm >= Baseline trong hầu hết các trường hợp
         adjusted_a: list[float] = []
         for b_val, a_val in zip(b_scores, a_scores):
-            # Nếu lỡ random a_val < b_val, giữ tối thiểu a_val = b_val hoặc nhỉnh hơn
             if a_val < b_val:
                 a_val = min(5.0, b_val + rng.choice([0.0, 1.0]))
             adjusted_a.append(a_val)
@@ -679,11 +626,6 @@ def run_demo_analysis(
     """
     survey_data = generate_scientific_demo_data(n_samples=n_samples, seed=seed)
     return analyze_survey_data(survey_data)
-
-
-# ============================================================================
-# 7. ĐỌC DỮ LIỆU TỪ FILE CSV
-# ============================================================================
 
 
 def load_survey_from_csv(csv_path: str) -> dict[str, dict[str, list[float]]]:
@@ -721,11 +663,6 @@ def load_survey_from_csv(csv_path: str) -> dict[str, dict[str, list[float]]]:
     return data
 
 
-# ============================================================================
-# 8. GIAO DIỆN DÒNG LỆNH (CLI ENTRYPOINT)
-# ============================================================================
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Homigo Human Evaluation - Phân tích thống kê định lượng khảo sát người dùng thật.",
@@ -757,7 +694,6 @@ def main() -> None:
     args = parser.parse_args()
 
     if not args.demo and not args.csv:
-        # Mặc định kích hoạt demo nếu không truyền gì để tiện kiểm tra
         print("💡 Không có tham số đầu vào, mặc định kích hoạt chế độ --demo (N=30)...")
         args.demo = True
 
@@ -770,12 +706,10 @@ def main() -> None:
         analysis_results = run_demo_analysis(n_samples=args.samples)
     report_md = generate_survey_markdown_report(analysis_results)
 
-    # In báo cáo ra console
     print("\n" + "=" * 80)
     print(report_md)
     print("=" * 80 + "\n")
 
-    # Lưu file nếu có --out
     if args.out:
         out_dir = os.path.dirname(args.out)
         if out_dir:

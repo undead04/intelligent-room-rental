@@ -9,20 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core import paths
 
-# =============================================================================
-# Cấu hình LLM & Vòng gọi Agent (Cloud-Native / BYOK)
-# =============================================================================
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 MODEL_CALL_LIMIT = 8
 TOOL_CALL_LIMIT = 20
-LLM_GENERATION_TEMPERATURE = 0.3  # Sinh câu trả lời tự nhiên (decision / advisory / clarification)
-LLM_NLU_TEMPERATURE = 0.0         # Mặc định 0.0 cho NLU (bóc tách JSON ổn định) & Critic
-LLM_NLU_RETRY_TEMPERATURE = 0.3   # Chỉ nâng NLU lên 0.3 khi retry
+LLM_GENERATION_TEMPERATURE = 0.3
+LLM_NLU_TEMPERATURE = 0.0
+LLM_NLU_RETRY_TEMPERATURE = 0.3
 
-# =============================================================================
-# Cấu hình Tìm kiếm, Bán kính & Phân trang (Search / Retrieval / Pagination)
-# =============================================================================
 DEFAULT_SEARCH_LIMIT = 5
 MAX_PAGINATION_PAGES = 10
 DEFAULT_PAGE_SIZE = DEFAULT_SEARCH_LIMIT
@@ -36,18 +30,14 @@ DEFAULT_RADIUS_KM = 3.0
 DEFAULT_ADAPTIVE_RADII_KM = (5.0, 7.0)
 BROAD_AREA_RADIUS_KM = 4.0
 BROAD_AREA_ADAPTIVE_RADII_KM = (5.0, 6.5)
+CORRIDOR_RADIUS_KM = 2.0
+CORRIDOR_ADAPTIVE_RADII_KM = (3.0, 4.0)
 
-# =============================================================================
-# Cấu hình Phiên hội thoại (Session Store)
-# =============================================================================
 MAX_SESSION_MESSAGES = 20
 HISTORY_WINDOW = 8
 MAX_SESSIONS = 500
 SESSION_TTL_SECONDS = 86_400
 
-# =============================================================================
-# Cấu hình Retry cho HTTP & Định vị (Tools / Location)
-# =============================================================================
 HTTP_MAX_RETRIES = 1
 HTTP_RETRY_BACKOFF_SECONDS = 0.25
 RESOLVE_LOCATION_MAX_RETRIES = 2

@@ -30,9 +30,6 @@ FAKE_KEY_A = "AIzaSyFakeUserKeyAlpha1234567890123456789"
 FAKE_KEY_B = "AIzaSyFakeUserKeyBravo9876543210987654321"
 
 
-# =============================================================================
-# Nhóm 1: Happy Path
-# =============================================================================
 def test_byok_get_llm_uses_gemini_defaults_and_bypasses_cache(monkeypatch):
     monkeypatch.setenv("REQUIRE_USER_API_KEY", "true")
     monkeypatch.delenv("GEMINI_MODEL_NAME", raising=False)
@@ -44,7 +41,6 @@ def test_byok_get_llm_uses_gemini_defaults_and_bypasses_cache(monkeypatch):
         m1 = get_llm()
         m2 = get_llm()
         assert m1 is not None and m2 is not None
-        # Không cache object LLM khi chạy bằng user API key
         assert m1 is not m2
         assert m1.model_name == cfg.DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
         assert str(m1.openai_api_base).rstrip("/") == cfg.DEFAULT_GEMINI_BASE_URL.rstrip("/")
@@ -105,9 +101,6 @@ def test_byok_chat_and_stream_forward_header_key_when_required(monkeypatch):
     assert captured_keys == [FAKE_KEY_A, FAKE_KEY_B]
 
 
-# =============================================================================
-# Nhóm 2: Boundary & Edge Cases
-# =============================================================================
 def test_byok_missing_or_blank_header_returns_401_when_required(monkeypatch):
     monkeypatch.setenv("REQUIRE_USER_API_KEY", "true")
     client = TestClient(app)
@@ -191,9 +184,6 @@ def test_byok_chat_endpoint_maps_401_and_429_without_leaking_key(monkeypatch):
     assert FAKE_KEY_B not in r2.text
 
 
-# =============================================================================
-# Nhóm 3: State Mutation & Isolation
-# =============================================================================
 def test_byok_contextvar_isolated_and_cleaned_up_on_success_and_error(monkeypatch):
     monkeypatch.setenv("REQUIRE_USER_API_KEY", "true")
     seen_inside: list[tuple[str | None, str | None]] = []
@@ -259,9 +249,6 @@ def test_byok_default_deps_agent_not_cached_for_user_keys(monkeypatch):
     assert created_keys == [FAKE_KEY_A, FAKE_KEY_B]
 
 
-# =============================================================================
-# Nhóm 4: Zero Persistence & Redaction
-# =============================================================================
 def test_byok_never_persists_api_key_in_trace_or_session_db(tmp_path: Path):
     redacted = redact_sensitive_data(
         {"X-Gemini-Api-Key": FAKE_KEY_A, "msg": f"oops {FAKE_KEY_B}"}

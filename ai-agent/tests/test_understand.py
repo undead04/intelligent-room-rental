@@ -13,7 +13,6 @@ def run(analysis, session=None, text="câu bất kỳ", **kw):
     return interpret_turn(text, session, FakeModel(analysis), skills=SKILLS, **kw), session
 
 
-# ---------------- tìm kiếm ----------------
 def test_new_search_applies_patch_priorities_and_weights():
     a = TurnAnalysis(intent="new_search", patch=PreferencePatch(location_text="UIT", max_price=3_500_000, preferred_amenities_add=["ml"]),
                      priorities=Priorities(price="high"), priority_reasons=["ưu tiên giá rẻ"])
@@ -22,7 +21,7 @@ def test_new_search_applies_patch_priorities_and_weights():
     assert plan.preferences.preferred_amenities == [Amenity.AIRCON]
     assert plan.multipliers["price"] == 2.0 and plan.weight_explanations == ["ưu tiên giá rẻ"]
     assert not plan.needs_clarification and plan.commit
-    assert "amenity" in plan.computed_weights and "location" not in plan.computed_weights    # chưa có toạ độ
+    assert "amenity" in plan.computed_weights and "location" not in plan.computed_weights
     assert abs(sum(plan.computed_weights.values()) - 1.0) < 1e-9
 
 
@@ -38,11 +37,11 @@ def test_interpret_is_pure_session_untouched():
 def test_priority_persists_across_turns_and_reset():
     s = make_session(multipliers={"price": 2.0, "location": 1.0, "safety": 1.0, "amenity": 1.0, "semantic": 1.0}, messages=["x"])
     plan, _ = run(TurnAnalysis(intent="refine_search", patch=PreferencePatch(max_price=4e6)), s)
-    assert plan.multipliers["price"] == 2.0                                      # không nhắc -> giữ
+    assert plan.multipliers["price"] == 2.0
     plan, _ = run(TurnAnalysis(intent="new_search", reset_priorities=True, patch=PreferencePatch(location_text="Q7")), s)
-    assert plan.multipliers["price"] == 1.0                                      # nhu cầu mới -> đặt lại
+    assert plan.multipliers["price"] == 1.0
     plan, _ = run(TurnAnalysis(intent="refine_search", priorities=Priorities(price="lower")), s)
-    assert plan.multipliers["price"] == 0.5                                      # hạ được
+    assert plan.multipliers["price"] == 0.5
 
 
 def test_vague_location_needs_clarification_and_not_written():
@@ -53,16 +52,16 @@ def test_vague_location_needs_clarification_and_not_written():
 
 
 def test_needs_clarification_rules():
-    plan, _ = run(TurnAnalysis(intent="new_search"))                              # chưa có location -> hỏi làm rõ
+    plan, _ = run(TurnAnalysis(intent="new_search"))
     assert plan.needs_clarification
     plan, _ = run(TurnAnalysis(intent="new_search"), make_session(messages=["đã chat"]))
-    assert plan.needs_clarification                                               # có lịch sử nhưng vẫn thiếu location -> hỏi làm rõ
+    assert plan.needs_clarification
     plan, _ = run(TurnAnalysis(intent="new_search"), make_session(pref=UserPreferenceState(location_text="UIT"), messages=["đã chat"]))
-    assert not plan.needs_clarification                                           # đã có location trong session -> cho tìm
+    assert not plan.needs_clarification
     plan, _ = run(TurnAnalysis(intent="new_search", patch=PreferencePatch(max_price=3e6)))
-    assert plan.needs_clarification and plan.commit and plan.preferences.max_price == 3_000_000  # thiếu location -> lưu giá + hỏi khu vực
+    assert plan.needs_clarification and plan.commit and plan.preferences.max_price == 3_000_000
     plan, _ = run(TurnAnalysis(intent="new_search", patch=PreferencePatch(location_text="UIT")))
-    assert not plan.needs_clarification                                           # có location (dù chưa có giá) -> cho tìm
+    assert not plan.needs_clarification
 
 
 def test_room_type_exclusion_flows_into_preferences():
@@ -70,7 +69,6 @@ def test_room_type_exclusion_flows_into_preferences():
     assert plan.preferences.allowed_room_types == [] and plan.preferences.excluded_room_types == [RoomType.SLEEPBOX]
 
 
-# ---------------- các intent khác ----------------
 def test_followup_returns_flag_rank_and_route():
     s = make_session(rooms=[room(1), room(2)])
     plan, _ = run(TurnAnalysis(intent="room_followup", referenced_room_rank=2), s)
@@ -103,7 +101,7 @@ def test_smalltalk_goes_to_clarification_llm():
 
 
 def test_route_priority_and_default():
-    class G:  # guardrail bị chặn
+    class G:
         allowed = False
     assert route_after_understand({"guardrail_result": G(), "matched_skill": "x"}) == "formatter_node"
     assert route_after_understand({"is_followup": True, "matched_skill": "x", "needs_clarification": True}) == "decision_node"
@@ -111,7 +109,6 @@ def test_route_priority_and_default():
     assert route_after_understand({"direct_reply": True, "needs_clarification": True}) == "formatter_node"
 
 
-# ---------------- khi LLM lỗi hoặc không có model ----------------
 def test_llm_failure_or_none_model_routes_to_clarification():
     s = make_session(pref=UserPreferenceState(max_price=3e6))
     plan = interpret_turn("tìm phòng giá rẻ", s, FakeModel(RuntimeError("down")), skills=SKILLS)
@@ -201,7 +198,6 @@ def test_pending_ambiguous_candidate_selection_resolves_directly_without_loop():
 def test_budget_clarification_flow_and_invariants():
     from intelligence.nlu import _postprocess
 
-    # 1. NLU báo thiếu số ngân sách mới (dù session đã có lịch sử và max_price=3tr) -> bắt buộc clarify
     s = make_session(pref=UserPreferenceState(location_text="UIT", max_price=3_000_000), messages=["tìm phòng gần UIT 3tr"])
     a_vague_budget = TurnAnalysis(intent="refine_search", needs_budget_clarification=True)
     plan, _ = run(a_vague_budget, session=s, text="tăng giá nữa đi")
@@ -210,7 +206,6 @@ def test_budget_clarification_flow_and_invariants():
     assert plan.preferences.max_price == 3_000_000
     assert route_after_understand({"needs_clarification": plan.needs_clarification}) == "clarification_node"
 
-    # 2. Boundary: nếu LLM đã bóc tách được max_price hoặc clear=['price'] hoặc intent phi tìm kiếm -> tắt cờ clarify ngân sách
     p_with_num = _postprocess(TurnAnalysis(intent="refine_search", patch=PreferencePatch(max_price=4_000_000), needs_budget_clarification=True))
     assert p_with_num.needs_budget_clarification is False
 
@@ -326,7 +321,6 @@ def test_nlu_postprocess_normalizes_structured_page_navigation_invariants_and_ro
     """Nhóm 1 & 3: Chuẩn hóa bất biến cấu trúc khi LLM chọn page_navigation hoặc điền page_action mà không dùng regex."""
     from intelligence.nlu import _postprocess
 
-    # 1. LLM điền page_action='goto' nhưng quên đổi intent khỏi refine_search -> chuẩn hóa về page_navigation & dọn semantic_query
     with_action = _postprocess(
         TurnAnalysis(
             intent="refine_search",
@@ -343,7 +337,6 @@ def test_nlu_postprocess_normalizes_structured_page_navigation_invariants_and_ro
     assert with_action.semantic_query is None
     assert with_action.patch.is_empty()
 
-    # 2. LLM chọn intent='page_navigation' nhưng bỏ trống page_action -> mặc định 'next'
     intent_only = _postprocess(
         TurnAnalysis(intent="page_navigation", semantic_query="xem thêm"),
         user_text="xem thêm phòng khác đi",
@@ -424,7 +417,6 @@ def test_new_search_resets_stale_preferences_and_clears_pending_ambiguous():
     assert plan.preferences.location_text == "Quận 1"
     assert plan.preferences.max_price == 2_000_000
 
-    # understand_node dọn sạch pending_ambiguous khi chuyển sang skill_advice hoặc off_topic
     for next_intent in ("skill_advice", "off_topic"):
         store = SessionStore()
         s = store.get_or_create_session(f"node_{next_intent}")
@@ -449,3 +441,178 @@ def test_new_search_resets_stale_preferences_and_clears_pending_ambiguous():
         node({"session_id": f"node_{next_intent}", "user_message": "hỏi khác"})
         assert s.pending_ambiguous_location is None
         assert s.pending_ambiguous_candidates == []
+
+
+def test_selected_candidate_index_and_corridor_clarification_flow():
+    """Chọn ứng viên ambiguous bằng selected_candidate_index (câu tự nhiên) và xử lý địa điểm dạng tuyến corridor."""
+    from core.session_store import SessionStore
+    from graph.deps import Deps
+    from graph.nodes.understand import make_understand_node
+    from tests.e2e_helpers import FakeLLM, SKILL
+
+    cands = [
+        {"name": "Cơ sở 1", "lat": 10.77, "lng": 106.64, "address": "Q5"},
+        {"name": "Cơ sở 2", "lat": 10.76, "lng": 106.68, "address": "Q5"},
+        {"name": "Trường ĐH SPKT Võ Văn Ngân", "lat": 10.851, "lng": 106.772, "address": "1 Võ Văn Ngân, Thủ Đức"},
+    ]
+    s = make_session()
+    s.pending_ambiguous_location = "Đại học Sư phạm Kỹ thuật Thành phố Hồ Chí Minh"
+    s.pending_ambiguous_candidates = cands
+    plan_pick, _ = run(
+        TurnAnalysis(
+            intent="refine_search",
+            selected_candidate_index=3,
+            patch=PreferencePatch(location_text="Đại học Sư phạm Kỹ thuật Thành phố Hồ Chí Minh", location_kind="place"),
+        ),
+        session=s,
+        text="ý tui là muốn chọn khu vực số 3 đó",
+    )
+    assert plan_pick.intent == "refine_search"
+    assert plan_pick.needs_clarification is False
+    assert plan_pick.preferences.location_text == "Trường ĐH SPKT Võ Văn Ngân"
+    assert plan_pick.preferences.lat == 10.851 and plan_pick.preferences.lng == 106.772
+    assert plan_pick.location_canonical_query is None
+
+    stops = ["Ga Bến Thành, TP.HCM", "Ga Bảy Hiền, TP.HCM", "Ga Tham Lương, TP.HCM"]
+    store = SessionStore()
+    sid = "corridor_hybrid_session"
+    nlu_corridor = FakeLLM().on(
+        "TurnAnalysis",
+        TurnAnalysis(
+            intent="new_search",
+            patch=PreferencePatch(
+                location_text="tuyến metro số 2",
+                location_kind="place",
+                location_is_corridor=True,
+                corridor_stops=stops,
+                max_price=4_000_000,
+            ),
+        ),
+    )
+    node = make_understand_node(
+        Deps(
+            sessions=store,
+            get_llm=lambda temperature=None: nlu_corridor,
+            base_prompt="BASE",
+            decision_system_prompt="DECISION",
+            search_rooms=lambda **kw: [],
+            geocode=lambda q, h=None: None,
+            admin_lookup=None,
+            consult_skill=lambda s, q="": {},
+            skills=lambda: {SKILL.slug: SKILL},
+        )
+    )
+    out_hybrid = node({"session_id": sid, "user_message": "cần tìm phòng trọ gần các điểm đón metro số 2 dưới 4tr"})
+    assert out_hybrid["needs_clarification"] is False
+    assert out_hybrid["corridor_stops"] == stops
+    assert out_hybrid["preferences"].location_text == "tuyến metro số 2"
+    assert out_hybrid["preferences"].max_price == 4_000_000
+
+    nlu_open = FakeLLM().on(
+        "TurnAnalysis",
+        TurnAnalysis(
+            intent="new_search",
+            patch=PreferencePatch(
+                location_text="dọc Quốc lộ 1A",
+                location_kind="place",
+                location_is_corridor=True,
+                corridor_stops=[],
+            ),
+        ),
+    )
+    node_open = make_understand_node(
+        Deps(
+            sessions=SessionStore(),
+            get_llm=lambda temperature=None: nlu_open,
+            base_prompt="BASE",
+            decision_system_prompt="DECISION",
+            search_rooms=lambda **kw: [],
+            geocode=lambda q, h=None: None,
+            admin_lookup=None,
+            consult_skill=lambda s, q="": {},
+            skills=lambda: {SKILL.slug: SKILL},
+        )
+    )
+    out_open = node_open({"session_id": "open_corridor_s", "user_message": "tìm phòng dọc Quốc lộ 1A"})
+    assert out_open["needs_clarification"] is True
+    assert out_open["vague_location_info"]["is_corridor"] is True
+    assert out_open["preferences"].location_text is None
+
+
+def test_corridor_multi_anchor_e2e_passes_dod_and_suggests_station_followups():
+    """E2E Hybrid Multi-Anchor: resolve song song các ga, tìm quanh bán kính 2km của mọi ga, pass DoD cond_max_distance và gợi ý lọc từng ga."""
+    from tests.e2e_helpers import FakeLLM, GOOD_ADVICE, Harness
+
+    stops = ["Ga Bến Thành, TP.HCM", "Ga Thủ Đức, TP.HCM"]
+    geo_map = {
+        "Ga Bến Thành, TP.HCM": {"lat": 10.7712, "lng": 106.6980},
+        "Ga Thủ Đức, TP.HCM": {"lat": 10.8460, "lng": 106.7716},
+    }
+    raw_rooms = [
+        {
+            "listing": {
+                "id": "m_td",
+                "title": "Phòng trọ mới gần Ga Thủ Đức",
+                "price_vnd": 3_200_000,
+                "area_m2": 25.0,
+                "address_raw": "Võ Văn Ngân, Thủ Đức, TP.HCM",
+                "lat": 10.8475,
+                "lng": 106.7720,
+                "main_image": "http://img",
+                "images": ["a"],
+            },
+            "match_score": 0.91,
+            "explain_match": {"top_factors": [{"name": "location"}, {"name": "price"}], "nearest_anchor": "Ga Thủ Đức"},
+            "nearest_anchor": "Ga Thủ Đức",
+            "distance_km": 0.17,
+        },
+        {
+            "listing": {
+                "id": "m_bt",
+                "title": "Studio trung tâm gần Ga Bến Thành",
+                "price_vnd": 3_800_000,
+                "area_m2": 28.0,
+                "address_raw": "Quận 1, TP.HCM",
+                "lat": 10.7722,
+                "lng": 106.6988,
+                "main_image": "http://img",
+                "images": ["a"],
+            },
+            "match_score": 0.88,
+            "explain_match": {"top_factors": [{"name": "location"}], "nearest_anchor": "Ga Bến Thành"},
+            "nearest_anchor": "Ga Bến Thành",
+            "distance_km": 0.14,
+        },
+    ]
+    llm = (
+        FakeLLM()
+        .on(
+            "TurnAnalysis",
+            TurnAnalysis(
+                intent="new_search",
+                patch=PreferencePatch(
+                    location_text="các điểm Metro TP.HCM",
+                    location_kind="place",
+                    location_is_corridor=True,
+                    corridor_stops=stops,
+                    max_price=4_000_000,
+                ),
+            ),
+        )
+        .on("Advice", GOOD_ADVICE)
+    )
+    h = Harness(llm, raw_rooms)
+    h.deps.geocode = lambda q, hint=None: geo_map.get(q)
+    res = h.turn("Tìm phòng trọ gần các điểm metro HCM dưới 4 triệu")
+
+    assert [c["max_distance_km"] for c in h.search_calls] == [2.0, 3.0, 4.0]
+    call = h.search_calls[0]
+    assert len(call["anchors"]) == 2
+    assert {a["name"] for a in call["anchors"]} == {"Ga Bến Thành", "Ga Thủ Đức"}
+
+    assert len(res.rooms) == 2
+    assert res.rooms[0].nearest_anchor == "Ga Thủ Đức"
+    assert res.rooms[1].nearest_anchor == "Ga Bến Thành"
+    assert res.grounding_report is not None and res.grounding_report.is_grounded is True
+    assert any("Lọc riêng quanh Ga Thủ Đức" in q for q in res.follow_up_questions)
+    assert any("Lọc riêng quanh Ga Bến Thành" in q for q in res.follow_up_questions)

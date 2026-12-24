@@ -51,10 +51,6 @@ def _make_rooms(count: int, *, start_rank: int = 1) -> list[dict]:
     return items
 
 
-# ===========================================================================
-# 1) HAPPY PATH & TÁI HIỆN 3 TRACE LỖI THỰC TẾ (Context-Gap + DoD Retry)
-# ===========================================================================
-
 def test_quang_trung_new_search_injects_task_context_and_verifier_retries_false_denial():
     """Tái hiện run_270752af5ed9: LLM hiểu nhầm 'thôi bỏ qua tìm gần CVPM Quang Trung đi'
     -> verify_node bắt FAIL cond_rooms_addressed, kích hoạt retry và trả đúng danh sách phòng."""
@@ -155,12 +151,8 @@ def test_page_navigation_task_context_and_false_denial_retry(target_page, expect
     assert res.text_reply == good_text
     assert res.grounding_report.is_grounded is True
     assert res.grounding_report.answer_retries == 1
-    assert len(h.search_calls) == 1  # không gọi lại search_rooms
+    assert len(h.search_calls) == 1
 
-
-# ===========================================================================
-# 2) BOUNDARY & EDGE CASES (Không gây False Positive & bắt đúng omission)
-# ===========================================================================
 
 def test_dod_rooms_addressed_boundary_and_no_false_positives():
     room = RoomItem(
@@ -175,7 +167,6 @@ def test_dod_rooms_addressed_boundary_and_no_false_positives():
         distance="1.0 km",
     )
 
-    # Nhắc phòng nhưng không nêu "Top 1" (chỉ nêu giá/từ khóa tiêu đề) -> vẫn PASS
     spec_search = derive_dod_spec("new_search", user_message="Tìm studio Bình Thạnh")
     ok_rep = verify_dod(
         spec_search,
@@ -185,7 +176,6 @@ def test_dod_rooms_addressed_boundary_and_no_false_positives():
     )
     assert ok_rep.passed is True
 
-    # Câu trả lời chỉ nói chung chung không nhắc phòng nào -> FAIL cond_rooms_addressed
     omit_rep = verify_dod(
         spec_search,
         candidate_answer="Mình đã nhận được yêu cầu tìm phòng của bạn rồi nhé, bạn cần thêm tiêu chí gì cứ nhắn mình!",
@@ -195,7 +185,6 @@ def test_dod_rooms_addressed_boundary_and_no_false_positives():
     assert omit_rep.passed is False
     assert any(f["condition_id"] == "cond_rooms_addressed" for f in omit_rep.failures)
 
-    # Không áp dụng cond_rooms_addressed cho room_followup, skill_advice, hoặc nhánh 0 phòng
     assert not any(c.condition_id == "cond_rooms_addressed" for c in derive_dod_spec("room_followup").conditions)
     assert not any(c.condition_id == "cond_rooms_addressed" for c in derive_dod_spec("skill_advice", matched_skill="rental-contract-advisor").conditions)
 
@@ -208,7 +197,6 @@ def test_dod_rooms_addressed_boundary_and_no_false_positives():
     zero_cond = next(c for c in zero_rep.conditions if c.condition_id == "cond_rooms_addressed")
     assert zero_cond.passed is None
 
-    # Helper _has_false_denial_claim
     assert _has_false_denial_claim("Mình chưa thể chuyển sang trang 3", is_page_nav=True) is not None
     assert _has_false_denial_claim("Mình chưa thể chuyển sang trang 3", is_page_nav=False) is None
     assert _has_false_denial_claim("Mình tạm dừng tìm kiếm ở khu vực này", is_page_nav=False) is not None
@@ -228,10 +216,6 @@ def test_zero_result_prompt_confirms_search_executed_on_pivot():
     assert "ĐÃ thực thi tìm kiếm theo đúng tiêu chí hiện tại" in prompt
     assert "đã quay lại tiêu chí lượt chat thứ 1" in prompt
 
-
-# ===========================================================================
-# 3) ĐA MỆNH LỆNH & CLARIFICATION_NODE (Phạm vi bước tách biệt rõ ràng)
-# ===========================================================================
 
 def test_multi_intent_task_context_for_decision_and_advisory():
     room = RoomItem(id="r1", rank=1, title="Phòng UIT", price="3 triệu/tháng", priceNum=3_000_000, address="Thủ Đức")
@@ -253,7 +237,6 @@ def test_multi_intent_task_context_for_decision_and_advisory():
     )
     assert ctx_followup and "chỉ giải đáp câu hỏi về phòng đang tham chiếu" in ctx_followup
 
-    # advisory_node khi còn pending_tasks phải chèn <task_context> trước <user_message>
     captured_inputs = []
 
     class _CapturingLLM:
@@ -349,10 +332,6 @@ def test_clarification_node_branches_by_intent(intent, pref, expected_snippet):
     assert expected_snippet in captured[0][1][1]
 
 
-# ===========================================================================
-# 4) GROUNDING: _evidence_distances ĐỐI CHIẾU r.title / r.address / max_distance_km
-# ===========================================================================
-
 def test_evidence_distances_accepts_title_address_and_pref_radius_but_rejects_hallucination():
     """Sửa lỗi ở run_9a1306ec21d4 ('3KM' trong title) và run_e65a670b9115 ('50m' trong title)."""
     rooms = [
@@ -379,7 +358,6 @@ def test_evidence_distances_accepts_title_address_and_pref_radius_but_rejects_ha
     ]
     pref = UserPreferenceState(max_distance_km=5.0)
 
-    # Khớp khoảng cách từ title ('3KM', '50m'), address ('400m'), distance ('1.1 km'), max_distance_km ('5 km')
     ok_res = verify_answer_grounding(
         "Top 1 có tiêu đề cách trường ĐH TĐT 3KM (thực tế cách điểm mốc 1.1 km). "
         "Top 2 ghi cách mặt tiền 50m, trên tuyến đường cách ngã tư 400m (lọc trong bán kính 5 km).",
@@ -388,7 +366,6 @@ def test_evidence_distances_accepts_title_address_and_pref_radius_but_rejects_ha
     )
     assert ok_res.is_grounded is True, f"Kỳ vọng pass nhưng lỗi: {ok_res.issues}"
 
-    # Bịa đặt khoảng cách không xuất hiện ở bất kỳ trường nào -> vẫn FAIL
     bad_res = verify_answer_grounding(
         "Top 1 chỉ cách bến xe 750m thôi.",
         rooms,

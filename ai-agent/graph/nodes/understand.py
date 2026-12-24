@@ -51,13 +51,21 @@ def make_understand_node(deps: Deps):
             )
         else:
             plan = _run_interpret()
-        if plan.commit:                       # NƠI DUY NHẤT ghi tiêu chí/ưu tiên từ lượt chat vào session
+        if plan.commit:
             session.preferences = plan.preferences
             session.multipliers = dict(plan.multipliers)
-            if hasattr(session, "pending_ambiguous_location"):
-                session.pending_ambiguous_location = None
-            if hasattr(session, "pending_ambiguous_candidates"):
-                session.pending_ambiguous_candidates = []
+            is_corridor = bool(plan.vague_location_info and plan.vague_location_info.get("is_corridor"))
+            if is_corridor:
+                stops = [str(s).strip() for s in (plan.vague_location_info.get("corridor_stops") or []) if s and str(s).strip()]
+                if hasattr(session, "pending_ambiguous_location"):
+                    session.pending_ambiguous_location = None
+                if hasattr(session, "pending_ambiguous_candidates"):
+                    session.pending_ambiguous_candidates = [{"name": s, "kind": "place"} for s in stops]
+            else:
+                if hasattr(session, "pending_ambiguous_location"):
+                    session.pending_ambiguous_location = None
+                if hasattr(session, "pending_ambiguous_candidates"):
+                    session.pending_ambiguous_candidates = []
             if hasattr(session, "record_preference_snapshot"):
                 session.record_preference_snapshot(plan.preferences)
         elif (
@@ -115,6 +123,8 @@ def make_understand_node(deps: Deps):
             "focus_rank": plan.focus_rank,
             "followup_current_page_first": plan.followup_current_page_first,
             "vague_location_info": plan.vague_location_info,
+            "location_canonical_query": plan.location_canonical_query,
+            "corridor_stops": list(plan.corridor_stops),
             "retrieved_rooms": prior_rooms,
             "page_switched": plan.page_switched,
             "current_page": plan.target_page if plan.target_page is not None else getattr(session, "current_page", 1),

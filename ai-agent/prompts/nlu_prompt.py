@@ -35,9 +35,11 @@ NLU_RULES = """QUY TẮC BÓC TÁCH:
    - Chỉ thêm vào `amenities_add` khi người dùng nêu rõ tên tiện ích; không tự suy diễn (vd: "an ninh" chỉ đặt `priorities.safety="high"`, "nuôi pet"/"studio" không tự thêm `no_shared_landlord`).
    - Nhu cầu mềm ("ưu tiên", "có thì tốt") -> `preferred_amenities_add`; yêu cầu bỏ -> `amenities_remove`.
    - Phủ định loại phòng -> `excluded_room_types`. Khi tìm phòng riêng/khép kín/2+ người/WC riêng/studio/phòng trọ, tự thêm `"SLEEPBOX"` vào `excluded_room_types` trừ khi người dùng muốn ở KTX/sleepbox.
-3. ĐỊA DANH (`location_kind`, `location_is_vague`):
-   - `admin`: mọi đơn vị hành chính (Tỉnh/TP, Quận/Huyện, Phường/Xã), kể cả khi không viết chữ "Quận/Phường/Tỉnh".
-   - `place`: điểm mốc có tên riêng (trường, KTX, chợ, bến xe, KCN, toà nhà, đường). Đã có tên riêng -> `location_is_vague=false` và điền `location_text`.
+3. ĐỊA DANH (`location_kind`, `location_canonical_query`, `location_is_vague`, `location_is_corridor`):
+   - `admin`: mọi đơn vị hành chính (Tỉnh/TP, Quận/Huyện, Phường/Xã), kể cả khi không viết chữ "Quận/Phường/Tỉnh". Ưu tiên format rõ dấu phẩy (vd `"Quận 1, TP.HCM"`, `"Linh Trung, Thủ Đức"`).
+   - `place`: điểm mốc có tên riêng (trường, KTX, chợ, bến xe, KCN, toà nhà, đường, ngã tư, cầu vượt, ga metro). Đã có tên riêng -> `location_is_vague=false` và điền `location_text`.
+   - `location_canonical_query`: khi `location_kind="place"`, điền thêm tên chính thức đầy đủ trên Google Maps/bản đồ Việt Nam để tìm chính xác ngay lần đầu (mở rộng viết tắt như `UIT` -> `"Trường Đại học Công nghệ Thông tin ĐHQG TP.HCM, Thủ Đức"`, `TDTU` -> `"Trường Đại học Tôn Đức Thắng, Quận 7, TP.HCM"`, `UEL` -> `"Trường Đại học Kinh tế - Luật ĐHQG TP.HCM"`, `ĐH SPKT Thủ Đức` -> `"Trường Đại học Sư phạm Kỹ thuật TP.HCM, Võ Văn Ngân, Thủ Đức"`, `Làng đại học` -> `"Khu đô thị Đại học Quốc gia TP.HCM, Thủ Đức"`). Để `null` khi là `admin` hoặc chưa chắc chắn.
+   - `location_is_corridor`: khi người dùng hỏi theo **tuyến dài / nhiều điểm đón** (vd: `"các điểm metro HCM"`, `"gần các ga metro số 1"`, `"dọc tuyến metro số 2"`, `"dọc xa lộ Hà Nội"`): đặt `location_is_corridor=true`, `location_is_vague=false`, điền `location_text`, `location_region` (nếu biết). Nếu tuyến có tập ga hữu hạn rõ ràng, liệt kê tối đa 12 nhà ga/điểm dừng chính kèm tỉnh/thành vào `corridor_stops` để hệ thống tìm ngay đa điểm (nếu chỉ nói chung `"các điểm metro HCM"` / `"metro Sài Gòn"` mà chưa chỉ định tuyến thì mặc định các ga chính tuyến Metro số 1 TP.HCM: `Ga Bến Thành, TP.HCM`, `Ga Ba Son, TP.HCM`, `Ga Văn Thánh, TP.HCM`, `Ga Tân Cảng, TP.HCM`, `Ga Thảo Điền, TP.HCM`, `Ga An Phú, TP.HCM`, `Ga Rạch Chiếc, TP.HCM`, `Ga Phước Long, TP.HCM`, `Ga Bình Thái, TP.HCM`, `Ga Thủ Đức, TP.HCM`, `Ga Khu Công Nghệ Cao, TP.HCM`, `Ga Đại học Quốc Gia, TP.HCM`). Nếu tuyến quá dài/vô hạn điểm không xác định được danh sách ga cụ thể (vd `"dọc quốc lộ 1A"`, `"gần các trạm xe buýt Sài Gòn"`), để `corridor_stops=[]` để hệ thống hỏi người dùng chọn đoạn cụ thể.
    - Danh từ chung chưa có tên riêng ("gần trường đại học", "gần KCN ở Bình Dương") -> `location_is_vague=true`, `location_text=null`, điền `vague_category` và `location_region` (nếu có).
 4. NGÂN SÁCH (số nguyên VNĐ):
    - Một mức giá ("dưới/tầm/khoảng 3tr5") -> chỉ điền `max_price`, `min_price=null`. Chỉ điền `min_price` khi có khoảng "từ X đến Y" hoặc "trên/ít nhất X".
@@ -53,7 +55,7 @@ NLU_RULES = """QUY TẮC BÓC TÁCH:
    - Hỏi phòng đầu trang đang xem (không nêu số Top) -> `followup_current_page_first=true`.
    - Quay lại tiêu chí cũ -> `revert_mode` (`"initial"`, `"previous"`, `"turn"` + `revert_turn`).
    - Đổi khu vực khi đang làm rõ địa điểm -> `is_location_pivot=true`.
-   - Khi ngữ cảnh có `"Địa điểm đang chờ người dùng làm rõ"` kèm danh sách đánh số `1..N`, nếu người dùng chọn số thứ tự (vd `"3"`, `"số 3"`, `"chọn cái thứ 3"`) hoặc tên/địa chỉ một ứng viên -> BẮT BUỘC chọn `intent="refine_search"` (KHÔNG chọn `room_followup` hay `smalltalk`), điền `patch.location_text` bằng tên đầy đủ của ứng viên tương ứng và đặt `is_location_pivot=false`."""
+   - Khi ngữ cảnh có `"Các lựa chọn địa điểm đang chờ người dùng chọn"` kèm danh sách đánh số `1..N`, nếu người dùng chọn số thứ tự bằng bất kỳ cách nói nào (vd `"3"`, `"số 3"`, `"chọn cái thứ 3"`, `"ý tui là muốn chọn khu vực số 3 đó"`) hoặc nêu tên/địa chỉ một ứng viên -> BẮT BUỘC chọn `intent="refine_search"` (KHÔNG chọn `room_followup` hay `smalltalk`), điền `selected_candidate_index` (1..N nếu chọn theo số thứ tự), điền `patch.location_text` bằng tên đầy đủ của ứng viên tương ứng và đặt `is_location_pivot=false`."""
 
 
 def build_nlu_system_prompt(skills_catalog: str = "") -> str:

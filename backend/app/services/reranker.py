@@ -18,7 +18,6 @@ from typing import Mapping, Optional, Sequence
 
 __all__ = ["rerank", "explain_match", "DEFAULT_WEIGHTS"]
 
-# --- Constants ---
 UNKNOWN_SCORE: float = 0.0
 EARTH_RADIUS_KM: float = 6371.0
 DEFAULT_NEAR_KM: float = 0.8
@@ -33,7 +32,6 @@ DEFAULT_WEIGHTS: Mapping[str, float] = {
     "semantic": 0.10,
 }
 
-# --- Helpers ---
 def _clamp01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
@@ -165,7 +163,6 @@ def _has_explicit_amenity_intent(user_pref: object, base: Optional[Mapping[str, 
     return bool(preferred_amenities) or include_overall
 
 
-# --- Weights ---
 def _dynamic_weights(user_pref: object, base: Optional[Mapping[str, float]] = None) -> dict[str, float]:
     """Chỉ giữ tiêu chí đang bật, rồi chuẩn hóa L1 để tổng trọng số = 1.0.
     - Tiện ích bắt buộc (amenities) chỉ lọc cứng ở SQL & Grounding, KHÔNG kích hoạt trọng số đầy đủ.
@@ -187,10 +184,10 @@ def _dynamic_weights(user_pref: object, base: Optional[Mapping[str, float]] = No
     )
 
     active = {
-        "price": True,     # Bắt buộc: luôn đánh giá mức độ hợp lý của giá phòng (price_score từ ML)
-        "safety": _has_explicit_safety_intent(user_pref, base),  # Động: chỉ bật khi người dùng nhắc an ninh/an toàn
-        "semantic": True,  # Bắt buộc: luôn đánh giá độ khớp ngữ nghĩa (similarity_score)
-        "location": lat is not None and lng is not None,  # Động: chỉ bật khi có toạ độ mục tiêu
+        "price": True,
+        "safety": _has_explicit_safety_intent(user_pref, base),
+        "semantic": True,
+        "location": (lat is not None and lng is not None) or bool(_get(user_pref, "anchors")),
         "amenity": not caller_disabled_amenity,
     }
     w: dict[str, float] = {}
@@ -207,19 +204,53 @@ def _dynamic_weights(user_pref: object, base: Optional[Mapping[str, float]] = No
     return {k: v / total for k, v in w.items()}
 
 
-# --- Scoring ---
+def _nearest_anchor_distance(
+    lat_val: float,
+    lng_val: float,
+    user_pref: object,
+) -> tuple[Optional[float], Optional[str]]:
+    """Tính khoảng cách Haversine nhỏ nhất từ phòng tới danh sách anchors (nếu có) hoặc (lat, lng)."""
+    anchors = _get(user_pref, "anchors")
+    if anchors and isinstance(anchors, Sequence) and not isinstance(anchors, (str, bytes)):
+        best_dist: Optional[float] = None
+        best_name: Optional[str] = None
+        for anchor in anchors:
+            a_lat = _get(anchor, "lat")
+            a_lng = _get(anchor, "lng")
+            if a_lat is None or a_lng is None:
+                continue
+            try:
+                d = _haversine_km(lat_val, lng_val, float(a_lat), float(a_lng)) # type: ignore
+            except (ValueError, TypeError):
+                continue
+            if best_dist is None or d < best_dist:
+                best_dist = d
+                raw_name = _get(anchor, "name")
+                best_name = str(raw_name).strip() if raw_name else None
+        if best_dist is not None:
+            return best_dist, best_name
+
+    pref_lat = _get(user_pref, "lat")
+    pref_lng = _get(user_pref, "lng")
+    if pref_lat is None or pref_lng is None:
+        return None, None
+    try:
+        return _haversine_km(lat_val, lng_val, float(pref_lat), float(pref_lng)), None # type: ignore
+    except (ValueError, TypeError):
+        return None, None
+
+
 def _location_part(listing: object, user_pref: object) -> float:
     orm = _get(listing, "listing", listing)
     lat = _get(orm, "lat")
     lng = _get(orm, "lng")
-    pref_lat = _get(user_pref, "lat")
-    pref_lng = _get(user_pref, "lng")
-
-    if lat is None or lng is None or pref_lat is None or pref_lng is None:
+    if lat is None or lng is None:
         return UNKNOWN_SCORE
 
     try:
-        dist = _haversine_km(float(lat), float(lng), float(pref_lat), float(pref_lng)) # type: ignore
+        dist, _ = _nearest_anchor_distance(float(lat), float(lng), user_pref) # type: ignore
+        if dist is None:
+            return UNKNOWN_SCORE
         max_dist = _get(user_pref, "max_distance_km")
         far_km = float(max_dist) if max_dist else None
         return _location_fit(dist, near_km=DEFAULT_NEAR_KM, far_km=far_km, half_life_km=DEFAULT_HALF_LIFE_KM)
@@ -243,17 +274,12 @@ def _price_fit(orm: object, user_pref: object = None, weights: Optional[Mapping[
         p_val = float(price_vnd)
         m_val = float(max_price)
         if p_val <= m_val:
-            # Chỉ bật chế độ ưu tiên giá rẻ danh nghĩa khi người dùng/caller yêu cầu tường minh,
-            # không suy diễn từ trọng số sau L1-normalization (tránh tự bật khi location/amenity tắt).
             prefer_cheap = bool(_get(user_pref, "prefer_cheapest")) if user_pref else False
 
             if prefer_cheap:
                 savings_ratio = max(0.0, min(1.0, (m_val - p_val) / m_val))
-                # Đẩy tỷ trọng độ rẻ tiền thực tế (savings_ratio) lên 85%, ML score chỉ 15%
                 return _clamp01(0.85 * (0.3 + 0.7 * savings_ratio) + 0.15 * ml_score)
 
-            # Mặc định: giữ điểm tối đa cho dải ngân sách kỳ vọng [0.65 * max_price .. max_price],
-            # tránh thiên vị phòng giá quá thấp (vd 4-5tr) khi khách tìm phân khúc max 10tr.
             util_ratio = max(0.0, min(1.0, p_val / m_val))
             if util_ratio >= 0.65:
                 budget_band_fit = 1.0
@@ -371,7 +397,19 @@ def _match_breakdown(
     freshness = _freshness_factor(orm, now_utc=now_utc)
     completeness = _completeness_factor(orm)
     quality_factor = round(freshness * completeness, 4)
-    return {
+    nearest_anchor: Optional[str] = None
+    distance_km: Optional[float] = None
+    if "location" in weights:
+        o_lat = _get(orm, "lat")
+        o_lng = _get(orm, "lng")
+        if o_lat is not None and o_lng is not None:
+            try:
+                dist_val, nearest_anchor = _nearest_anchor_distance(float(o_lat), float(o_lng), user_pref) # type: ignore
+                if dist_val is not None:
+                    distance_km = round(dist_val, 3)
+            except (ValueError, TypeError):
+                pass
+    result: dict[str, object] = {
         "score": base_score * quality_factor,
         "base_score": base_score,
         "quality_factor": quality_factor,
@@ -381,9 +419,13 @@ def _match_breakdown(
         "weights": weights,
         "contributions": contributions,
     }
+    if distance_km is not None:
+        result["distance_km"] = distance_km
+    if nearest_anchor:
+        result["nearest_anchor"] = nearest_anchor
+    return result
 
 
-# --- Public API ---
 def rerank(
     candidates: list[object],
     user_pref: object,
@@ -396,7 +438,6 @@ def rerank(
 
     effective_weights = base_weights or DEFAULT_WEIGHTS
     computed_weights = _dynamic_weights(user_pref, effective_weights)
-    # Tin thiếu hoàn toàn amenity_overall/concept_scores luôn nhận UNKNOWN_SCORE (0.0) khi rerank
     missing_amenity_default = UNKNOWN_SCORE
     batch_now = datetime.now(timezone.utc)
 
@@ -429,7 +470,7 @@ def explain_match(breakdown: dict[str, object], top_n: int = 5) -> dict[str, obj
     weights: dict[str, float] = breakdown["weights"] # type: ignore
     contrib: dict[str, float] = breakdown["contributions"] # type: ignore
     top = sorted(contrib, key=lambda k: contrib[k], reverse=True)[:top_n]
-    return {
+    out: dict[str, object] = {
         "score": round(float(breakdown["score"]), 3), # type: ignore
         "top_factors": [
             {
@@ -443,3 +484,6 @@ def explain_match(breakdown: dict[str, object], top_n: int = 5) -> dict[str, obj
         "weak_factors": [k for k, v in parts.items() if v < 0.4],
         "unknown": [k for k, v in parts.items() if v == UNKNOWN_SCORE],
     }
+    if breakdown.get("nearest_anchor"):
+        out["nearest_anchor"] = breakdown["nearest_anchor"]
+    return out

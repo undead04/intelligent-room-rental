@@ -14,7 +14,6 @@ engine_kwargs: dict[str, Any] = {
     "pool_pre_ping": settings.DB_POOL_PRE_PING,
 }
 
-# PostgreSQL connection pool settings được cấu hình trực tiếp từ .env
 if not is_sqlite:
     engine_kwargs.update(
         {

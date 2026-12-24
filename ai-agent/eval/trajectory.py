@@ -304,7 +304,6 @@ def grade_trajectory(
     visited_nodes = [n.node for n in node_steps]
     visited_node_set = set(visited_nodes)
 
-    # Câu hỏi 1: Đã đủ bước bắt buộc (tool, args, và node LangGraph) chưa?
     missing_steps = [t for t in spec.required_tools if t not in called_set]
     missing_arg_details: list[str] = []
 
@@ -337,7 +336,6 @@ def grade_trajectory(
         and (len(missing_nodes) == 0)
     )
 
-    # Câu hỏi 2: Có bước bị cấm, bước thừa, hoặc verify bị fail phải retry không?
     forbidden_violations: list[str] = []
     redundant_steps: list[str] = []
     forbidden_node_violations: list[str] = []

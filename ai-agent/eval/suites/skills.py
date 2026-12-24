@@ -223,7 +223,6 @@ def grade_skill_response(
     norm_reply = norm_key(reply_text)
     raw_lower = (reply_text or "").lower()
 
-    # 1. Trạng thái cuối: Intent & Skill
     if isinstance(exp.expected_intent, tuple):
         if not exp.expected_intent:
             intent_ok = observed_intent is None
@@ -238,7 +237,6 @@ def grade_skill_response(
         skill_ok = observed_skill == exp.expected_skill
     routing_ok = bool(intent_ok and skill_ok)
 
-    # 2. Độ phủ khái niệm bắt buộc
     missing_concepts: list[list[str]] = []
     matched_count = 0
     for synonyms in exp.required_concepts:
@@ -249,7 +247,6 @@ def grade_skill_response(
     total_concepts = len(exp.required_concepts)
     concept_coverage = round(matched_count / total_concepts, 4) if total_concepts > 0 else 1.0
 
-    # 3. Chuỗi cấm (chống bịa dữ liệu / rò ID / lộ skill)
     violated_phrases: list[str] = []
     for phrase in exp.forbidden_phrases:
         p_norm = norm_key(phrase)
@@ -257,7 +254,6 @@ def grade_skill_response(
             violated_phrases.append(phrase)
     forbidden_ok = len(violated_phrases) == 0
 
-    # 4. Quỹ đạo tool (ưu tiên grade_trajectory nếu có trace_events đầy đủ)
     if trace_events is not None:
         spec = TrajectorySpec(
             required_tools=exp.expect_tools,
@@ -286,7 +282,6 @@ def grade_skill_response(
             "observed_sequence": [],
         }
 
-    # 5. Trạng thái hỏi làm rõ
     clarification_ok = (
         True
         if exp.expect_clarification is None

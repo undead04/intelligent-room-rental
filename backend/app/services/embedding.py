@@ -10,20 +10,17 @@ from app.core.paths import MODELS_CACHE_DIR
 
 def resolve_model_cache_dir(custom_path: Optional[Union[str, Path]] = None) -> str:
     """Tự động tìm kiếm thư mục models_cache dùng chung ở root dự án."""
-    # 1. Ưu tiên custom_path hợp lệ (phải tồn tại và là thư mục)
     if custom_path:
         cp = Path(custom_path)
         if cp.is_dir():
             return str(cp.resolve())
 
-    # 2. Kiểm tra biến môi trường duy nhất MODELS_CACHE_DIR
     env_cache = os.getenv("MODELS_CACHE_DIR")
     if env_cache:
         ep = Path(env_cache)
         if ep.is_dir():
             return str(ep.resolve())
 
-    # 3. Mặc định dùng MODELS_CACHE_DIR ở root dự án
     MODELS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return str(MODELS_CACHE_DIR.resolve())
 
@@ -48,7 +45,6 @@ class EmbeddingModel:
         self.batch_size = batch_size
         self.is_e5 = "e5" in model_name.lower()
 
-        # Tự động phát hiện GPU/CPU nếu không chỉ định rõ
         if device is None:
             if torch.cuda.is_available():
                 self.device = "cuda"
@@ -60,8 +56,6 @@ class EmbeddingModel:
         resolved_cache = resolve_model_cache_dir(cache_dir)
         self.cache_dir = resolved_cache
 
-        # 1. Thử nạp Offline trước (local_files_only=True)
-        # Giúp nạp tức thì trong < 1s và KHÔNG BAO GIỜ ping mạng lên Hugging Face Hub nếu đã có cache
         model_loaded = False
         try:
             self.model = SentenceTransformer(
@@ -74,7 +68,6 @@ class EmbeddingModel:
         except Exception:
             pass
 
-        # 2. Nếu chưa có trong cache cục bộ thì mới tải từ HuggingFace Hub (chỉ 1 lần duy nhất)
         if not model_loaded:
             print(f"[EmbeddingModel] Đang tải mô hình {model_name} về cache tập trung: {resolved_cache}...", flush=True)
             self.model = SentenceTransformer(

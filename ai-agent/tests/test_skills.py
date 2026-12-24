@@ -45,11 +45,11 @@ def test_discover_uses_lowercase_dirname_slug(skills_dir):
     skills = sd.discover_housing_skills()
     assert set(skills) == {"rental-contract-advisor", "electric", "broken", "nofm"}
     s = skills["rental-contract-advisor"]
-    assert s.slug == "rental-contract-advisor" and s.name == "Rental Contract Advisor"      # name khác slug vẫn tra được
+    assert s.slug == "rental-contract-advisor" and s.name == "Rental Contract Advisor"
     assert s.description == "Tư vấn hợp đồng thuê trọ, tiền cọc và quyền lợi"
     assert s.follow_ups == ["Mẫu biên bản bàn giao phòng", "Cách kiểm tra công tơ điện nước"]
     assert skills["electric"].triggers == ["hợp đồng điện", "công tơ điện"]
-    assert skills["broken"].name == "broken" and skills["broken"].triggers == []             # frontmatter hỏng không làm sập
+    assert skills["broken"].name == "broken" and skills["broken"].triggers == []
     assert sd.get_skill("  Rental-Contract-Advisor ") is s
     assert sd.get_skill("nope") is None and sd.get_skill(None) is None
 
@@ -97,12 +97,10 @@ def test_skill_content_and_references_cached_in_ram_and_refreshed_on_ref_mtime(s
     res1 = ht.consult_skill("electric")
     assert res1["ok"] and res1["references"] == {"gia_dien.md": "Giá điện nhà nước 3.5k/kWh"}
 
-    # Sửa nội dung trên RAM của đối tượng đã cache để chứng minh lần gọi thứ 2 lấy từ RAM (0 Disk I/O)
     sd.get_skill("electric").instructions = "NỘI DUNG TỪ RAM CACHE"
     res2 = ht.consult_skill("electric")
     assert res2["instructions"] == "NỘI DUNG TỪ RAM CACHE"
 
-    # Khi file trong references/ thay đổi mtime trên đĩa -> tự động nạp lại từ đĩa
     ref_file.write_text("Giá điện mới cập nhật 4k/kWh", encoding="utf-8")
     os.utime(ref_file, ns=(time.time_ns() + 5 * 10**9, time.time_ns() + 5 * 10**9))
     res3 = ht.consult_skill("electric")

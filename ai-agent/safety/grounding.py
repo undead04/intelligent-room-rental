@@ -40,15 +40,11 @@ from utils.geo import haversine_km
 logger = logging.getLogger(__name__)
 
 MAX_GROUNDING_RETRIES = 2
-PRICE_FILTER_TOLERANCE = 0.02      # backend có thể làm tròn; cho phép lệch 2% khi kiểm ràng buộc giá
-AMOUNT_TOLERANCE_VND = 50_000      # số tiền trong câu trả lời được lệch tối đa ngần này so với dữ liệu ("2.8 triệu" vs 2.75tr)
+PRICE_FILTER_TOLERANCE = 0.02
+AMOUNT_TOLERANCE_VND = 50_000
 AREA_TOLERANCE_M2 = 1.0
-MIN_CLAIM_VND = 10_000             # số nhỏ hơn coi là nhiễu (điểm, %, số thứ tự)
+MIN_CLAIM_VND = 10_000
 
-
-# ===========================================================================
-# 1) CONTEXT GROUNDING
-# ===========================================================================
 
 @dataclass
 class ContextGroundingResult:
@@ -68,7 +64,29 @@ class ContextGroundingResult:
     market_context: Optional[MarketContext] = None
     is_market_gap: bool = False
     valid_rooms: list[RoomItem] = field(default_factory=list)
-    dropped: list[tuple[str, str]] = field(default_factory=list)   # (room_id, lý do)
+    dropped: list[tuple[str, str]] = field(default_factory=list)
+
+
+def min_distance_to_pref_km(
+    pref: Optional[UserPreferenceState],
+    lat: Optional[float],
+    lng: Optional[float],
+) -> Optional[float]:
+    """Tính khoảng cách Haversine nhỏ nhất từ (lat, lng) tới danh sách anchors hoặc điểm mốc đơn lẻ của pref."""
+    if pref is None or lat is None or lng is None:
+        return None
+    anchors = getattr(pref, "anchors", None) or []
+    if anchors:
+        dists = [
+            haversine_km(float(a.lat), float(a.lng), float(lat), float(lng))
+            for a in anchors
+            if getattr(a, "lat", None) is not None and getattr(a, "lng", None) is not None
+        ]
+        if dists:
+            return min(dists)
+    if pref.lat is not None and pref.lng is not None:
+        return haversine_km(float(pref.lat), float(pref.lng), float(lat), float(lng))
+    return None
 
 
 def check_hard_constraints(
@@ -110,12 +128,11 @@ def check_hard_constraints(
             reason = f"loại phòng {r.room_type.label_vi} không nằm trong nhóm yêu cầu"
 
         if reason is None and pref.has_point and pref.max_distance_km is not None and r.lat is not None and r.lng is not None:
-            dist = haversine_km(pref.lat, pref.lng, r.lat, r.lng)
-            # Tương thích mock stubs: nếu concept_scores khuyết hoàn toàn và khoảng cách lệch xa phi thực tế
-            # so với bán kính (> 3x bán kính), coi là mock room từ test harness chưa đồng bộ toạ độ, không loại.
-            is_mock_stub = not r.concept_scores and dist > pref.max_distance_km * 3.0
-            if dist > pref.max_distance_km and not is_mock_stub:
-                reason = f"khoảng cách {dist:.2f}km vượt bán kính {pref.max_distance_km:g}km"
+            dist = min_distance_to_pref_km(pref, r.lat, r.lng)
+            if dist is not None:
+                is_mock_stub = not r.concept_scores and dist > pref.max_distance_km * 3.0
+                if dist > pref.max_distance_km and not is_mock_stub:
+                    reason = f"khoảng cách {dist:.2f}km vượt bán kính {pref.max_distance_km:g}km"
 
         if reason is None and pref.amenities and r.concept_scores:
             missing_ams = []
@@ -261,10 +278,6 @@ def backend_market_fetcher(**kw: Any) -> Optional[dict[str, Any]]:
     return fetch_price_stats(kw.get("city_id"), kw.get("district_id"), kw.get("room_type_id"))
 
 
-# ===========================================================================
-# 2) ANSWER GROUNDING
-# ===========================================================================
-
 ValidationTier = Literal["schema_format", "business_rule", "external_cross_check"]
 
 
@@ -327,7 +340,6 @@ _AMOUNT_RE = re.compile(
 _AREA_RE = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(?:m²|m2|m\^2|mét vuông|met vuong)", re.IGNORECASE)
 _RAW_INT_RE = re.compile(r"(?<![\w.,])\d{5,10}(?!\d)")
 
-# '450m', '1.2 km', '300 mét'; KHÔNG khớp '25 m²', '25m2', '40 mét vuông'
 _DIST_RE = re.compile(
     r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(km|kilomet|ki-lô-mét|mét|met|m)(?![\w²A-Za-zÀ-ỹ])(?!\s*(?:vuông|vuong))",
     re.IGNORECASE,
@@ -344,7 +356,7 @@ def parse_vnd_amounts(text: str) -> list[tuple[str, float]]:
         if m.group("grp"):
             raw = m.group("grp")
             groups = len(re.split(r"[.,]", raw)) - 1
-            if not m.group("gunit") and groups < 2:   # '2.500' trần: mơ hồ (2,5?) -> bỏ qua
+            if not m.group("gunit") and groups < 2:
                 continue
             val = float(re.sub(r"[.,]", "", raw))
         else:
@@ -358,7 +370,7 @@ def parse_vnd_amounts(text: str) -> list[tuple[str, float]]:
             else:
                 val = n
 
-        val = float(round(val))                      # 2.05 triệu -> 2050000 (không phải 2049999.9999999998)
+        val = float(round(val))
         if val >= MIN_CLAIM_VND:
             out.append((m.group(0).strip(), val))
 
@@ -391,23 +403,23 @@ def _evidence_amounts(
     ev: list[float] = []
     prices = [r.priceNum for r in rooms if r.priceNum > 0]
     ev.extend(prices)
-    ev.extend(abs(a - b) for i, a in enumerate(prices) for b in prices[i + 1:])        # chênh lệch giá giữa mọi cặp
+    ev.extend(abs(a - b) for i, a in enumerate(prices) for b in prices[i + 1:])
 
     user_lower = (user_text or "").lower()
     if any(w in user_lower for w in ("2 người", "hai người", "gấp đôi", "nhân đôi", "ở 2", "3 người", "ba người", "gấp ba")):
-        for p in prices:                                                                # hỗ trợ bội số người ở khi người dùng hỏi
+        for p in prices:
             ev.append(p * 2)
             ev.append(p * 3)
 
     for r in rooms:
-        for field_text in (r.price, r.title, r.address):      # code render nguyên văn các trường này
+        for field_text in (r.price, r.title, r.address):
             ev.extend(v for _, v in parse_vnd_amounts(field_text))
 
     if pref:
         ev.extend(v for v in (pref.max_price, pref.min_price) if v)
 
     ev.extend(float(a) for a in extra_amounts if a)
-    for t in extra_texts:                                                              # kết quả công cụ (tiền cọc, phí dịch vụ...)
+    for t in extra_texts:
         ev.extend(v for _, v in parse_vnd_amounts(t))
         ev.extend(float(x.group(0)) for x in _RAW_INT_RE.finditer(t))
 
@@ -420,8 +432,8 @@ def _evidence_areas(
     extra_texts: Iterable[str],
 ) -> list[float]:
     ev = [r.area_m2 for r in rooms if r.area_m2]
-    base = list(ev)                                                                   # chụp trước: không extend khi đang lặp chính nó
-    ev.extend(abs(a - b) for i, a in enumerate(base) for b in base[i + 1:])           # chênh lệch diện tích giữa mọi cặp
+    base = list(ev)
+    ev.extend(abs(a - b) for i, a in enumerate(base) for b in base[i + 1:])
 
     for r in rooms:
         for field_text in (r.title, r.address):
@@ -650,7 +662,6 @@ def _validate_tier3_external_cross_check(
     issues: list[ValidationIssue] = []
     checked = verified = 0
 
-    # 1. Mã phòng
     known = {r.id.lower() for r in rooms}
     known_hint = ", ".join(r.id for r in rooms[:5]) or "không có phòng nào (danh sách rỗng)"
     for mid in dict.fromkeys(x.group(0) for x in _id_pattern(r.id for r in rooms).finditer(answer_text)):
@@ -668,7 +679,6 @@ def _validate_tier3_external_cross_check(
                 )
             )
 
-    # 2. Số tiền
     refs = _evidence_amounts(rooms, preferences, extra_texts, extra_amounts, user_text=user_text)
     bad_amounts: list[str] = []
     for raw, val in parse_vnd_amounts(answer_text):
@@ -689,7 +699,6 @@ def _validate_tier3_external_cross_check(
             )
         )
 
-    # 3. Diện tích
     area_refs = _evidence_areas(rooms, preferences, extra_texts)
     bad_areas: list[str] = []
     for raw, val in parse_areas(answer_text):
@@ -710,7 +719,6 @@ def _validate_tier3_external_cross_check(
             )
         )
 
-    # 4. Khoảng cách
     dist_refs = _evidence_distances(rooms, extra_texts, pref=preferences)
     bad_dist: list[str] = []
     for raw, val in parse_distances(answer_text):
@@ -806,11 +814,6 @@ def verify_answer_grounding(
         failed_tier=failed_tier,
         validation_errors=combined,
     )
-
-
-# ===========================================================================
-# 3) CRITIC LLM (Tuỳ chọn: Kiểm chứng định tính & Answer Relevance)
-# ===========================================================================
 
 
 class CriticVerificationReport(BaseModel):

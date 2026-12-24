@@ -60,14 +60,14 @@ def test_render_catches_model_hallucination_in_free_text():
     rooms = rooms3()
     adv = Advice(intro="Phòng rẻ nhất chỉ 1.5 triệu thôi!", top_reason="ok", comparison="", checklist=[])
     r = verify_answer_grounding(render_advice(adv, rooms), rooms)
-    assert not r.is_grounded and "1.5 triệu" in r.issues[0]                  # lọt số vào văn bản LLM -> lưới thứ hai bắt được
+    assert not r.is_grounded and "1.5 triệu" in r.issues[0]
 
 
 def test_render_sanitizes_tables_rules_and_lengths_and_defaults():
     adv = Advice(intro="---\n| a | b |\nChào bạn", top_reason="x" * 800, comparison="", checklist=[" ", "a", "b", "c", "d"])
     text = render_advice(adv, [rooms3()[0]])
     assert text.startswith("Chào bạn") and "|" not in text and "…" in text
-    assert "⚖️" not in text                                                   # 1 phòng, không có so sánh
+    assert "⚖️" not in text
     assert text.count("\n- ") >= 3
     empty = render_advice(Advice(intro="", top_reason="", comparison="", checklist=[]), rooms3())
     assert empty.startswith("Homigo đã tìm được 3 phòng") and "Lưu ý khi đi xem phòng" in empty

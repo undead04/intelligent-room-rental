@@ -28,10 +28,6 @@ def _clear_market_cache():
     _MARKET_CACHE.clear()
 
 
-# ==============================================================================
-# NHÓM 1: HAPPY PATH
-# ==============================================================================
-
 def test_unconstrained_new_search_uses_free_text_without_forced_top1_focus():
     llm = FakeLLM().on(
         "TurnAnalysis",
@@ -83,10 +79,6 @@ def test_zero_result_receives_dropped_summary_and_allows_free_reply_with_evidenc
     assert "vượt ngân sách" in human_prompt
     assert "Diện tích: 20" in human_prompt
 
-
-# ==============================================================================
-# NHÓM 2: BOUNDARY & EDGE CASES
-# ==============================================================================
 
 def test_keywords_mac_hon_re_hon_do_not_override_empty_nlu_priorities():
     session = make_session(
@@ -166,10 +158,6 @@ def test_unconstrained_new_search_hallucination_triggers_retry_and_passes():
     assert res.grounding_report.is_grounded is True
 
 
-# ==============================================================================
-# NHÓM 3: STATE MUTATION & ISOLATION
-# ==============================================================================
-
 def test_interpret_turn_does_not_mutate_session_when_nlu_sets_priorities():
     session = make_session(
         pref=UserPreferenceState(location_text="UIT", max_price=3_000_000),
@@ -214,10 +202,6 @@ def test_dropped_summary_does_not_leak_into_next_turn_with_valid_rooms():
     assert "3 triệu/tháng" in r2.text_reply
     assert r2.grounding_report.is_grounded is True
 
-
-# ==============================================================================
-# NHÓM 4: PERSISTENCE & DEFAULT CONFIG
-# ==============================================================================
 
 def test_default_deps_enables_unconstrained_generation_and_respects_env(monkeypatch):
     monkeypatch.delenv("HOMIGO_CONSTRAINED_GENERATION", raising=False)

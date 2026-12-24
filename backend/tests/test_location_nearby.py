@@ -20,7 +20,6 @@ def test_get_nearby_locations_endpoint():
         assert "total_listings" in first
         assert first["max_price_vnd"] >= first["min_price_vnd"]
 
-    # Test filtering with mandatory constraint (max_price)
     res_filtered = client.get("/api/v1/locations/nearby", params={"lat": 10.87, "lng": 106.80, "radius_km": 15.0, "max_price": 4000000})
     assert res_filtered.status_code == 200
     filtered_items = res_filtered.json()["data"]

@@ -1,3 +1,6 @@
+import math
+import re
+import statistics
 from typing import Optional
 
 from sqlalchemy import func, or_
@@ -80,7 +83,6 @@ class LocationRepository:
         if target_lat is None or target_lng is None:
             return []
 
-        # Công thức Haversine tính khoảng cách km từ toạ độ mục tiêu đến tâm phân bố phòng
         dist_km = 6371.0 * 2.0 * func.asin(
             func.sqrt(
                 func.pow(func.sin(func.radians(func.avg(Listing.lat) - target_lat) / 2.0), 2)
@@ -130,7 +132,6 @@ class LocationRepository:
         results: list[dict] = []
         is_filtered = False
 
-        # Nếu có ward_id hoặc bán kính nhỏ (<= 6km), ưu tiên tìm theo cấp Phường
         if ward_id or radius_km <= 6.0:
             def _build_wq(filtered: bool):
                 wq = (
@@ -180,7 +181,6 @@ class LocationRepository:
                     "is_filtered": is_filtered,
                 })
 
-        # Nếu không có phường phù hợp hoặc tìm theo quận/khoảng cách rộng hơn
         if not results:
             def _build_dq(filtered: bool):
                 dq = (
@@ -231,3 +231,131 @@ class LocationRepository:
                 })
 
         return results
+
+    def infer_place_centroid_from_listings(
+        self,
+        query: str,
+        target_region: Optional[str] = None,
+        *,
+        min_matches: int = 3,
+        max_spread_km: float = 2.5,
+        scan_limit: int = 200,
+    ) -> Optional[dict]:
+        """Suy ra tâm tọa độ (median lat/lng) từ các tin đăng active trong DB khớp mạnh tên địa danh.
+
+        Chỉ trả kết quả khi có đủ mật độ `min_matches` tin đăng tập trung cùng 1 cụm
+        (inlier >= min_matches và tỉ lệ inlier >= 50%) để tránh bắt nhầm từ khóa rải rác.
+        """
+        from app.services.geocoder import (
+            BROAD_AREA_CLUSTER_KM,
+            REGION_BBOXES,
+            _extract_distinctive_tokens,
+            _haversine_km,
+            _has_exact_word_or_token,
+            _norm_text,
+            _select_cluster_threshold_km,
+        )
+
+        check_tokens = _extract_distinctive_tokens(query, target_region)
+        if not check_tokens:
+            return None
+
+        norm_q = _norm_text(query)
+        sorted_tokens = sorted(set(check_tokens), key=len, reverse=True)
+        raw_words = [
+            w for w in re.split(r"[\s,.;:()/\-]+", (query or "").strip())
+            if w and len(w) >= 2
+        ]
+        probe_keywords: list[str] = []
+        for w in sorted(raw_words, key=len, reverse=True):
+            nw = _norm_text(w)
+            if nw in sorted_tokens and w not in probe_keywords:
+                probe_keywords.append(w)
+                if len(probe_keywords) >= 2:
+                    break
+        for tok in sorted_tokens:
+            if len(tok) >= 3 and tok not in probe_keywords:
+                probe_keywords.append(tok)
+                if len(probe_keywords) >= 3:
+                    break
+        if not probe_keywords:
+            probe_keywords = [sorted_tokens[0]]
+
+        q_obj = (
+            self.db.query(Listing.title, Listing.address_raw, Listing.lat, Listing.lng)
+            .filter(
+                _active_listing_filter(),
+                Listing.lat.isnot(None),
+                Listing.lng.isnot(None),
+            )
+        )
+        if target_region and target_region in REGION_BBOXES:
+            min_lon, min_lat, max_lon, max_lat = REGION_BBOXES[target_region]
+            q_obj = q_obj.filter(
+                Listing.lng.between(min_lon, max_lon),
+                Listing.lat.between(min_lat, max_lat),
+            )
+
+        sql_clauses = []
+        for kw in probe_keywords:
+            sql_clauses.append(Listing.address_raw.ilike(f"%{kw}%"))
+            sql_clauses.append(Listing.title.ilike(f"%{kw}%"))
+        if sql_clauses:
+            q_obj = q_obj.filter(or_(*sql_clauses))
+
+        rows = q_obj.limit(scan_limit).all()
+        if not rows:
+            return None
+
+        exact_phrase = (
+            " ".join(check_tokens)
+            if ("lang dai hoc" in norm_q or (len(check_tokens) == 3 and check_tokens[:2] == ["nga", "tu"]))
+            else None
+        )
+
+        matched: list[tuple[float, float, str]] = []
+        for title, address_raw, lat, lng in rows:
+            if lat is None or lng is None:
+                continue
+            cand_text = _norm_text(f"{title or ''} {address_raw or ''}")
+            if not cand_text:
+                continue
+            if exact_phrase:
+                if not re.search(rf"(?:^|\s){re.escape(exact_phrase)}(?:\s|$)", cand_text):
+                    continue
+            else:
+                cand_words = set(cand_text.split())
+                cand_compact = cand_text.replace(" ", "")
+                hits = sum(
+                    1 for tok in check_tokens
+                    if _has_exact_word_or_token(tok, cand_words, cand_compact)
+                )
+                required = len(check_tokens) if len(check_tokens) <= 2 else math.ceil(len(check_tokens) * 0.65)
+                if hits < required:
+                    continue
+            matched.append((float(lat), float(lng), str(address_raw or title or query)))
+
+        if len(matched) < min_matches:
+            return None
+
+        med_lat = statistics.median(p[0] for p in matched)
+        med_lng = statistics.median(p[1] for p in matched)
+        is_broad = _select_cluster_threshold_km(query) == BROAD_AREA_CLUSTER_KM
+        effective_spread_km = max(max_spread_km, BROAD_AREA_CLUSTER_KM) if is_broad else max_spread_km
+
+        inliers = [
+            p for p in matched
+            if _haversine_km(p[0], p[1], med_lat, med_lng) <= effective_spread_km
+        ]
+        if len(inliers) < min_matches or (len(inliers) / len(matched)) < 0.5:
+            return None
+
+        final_lat = statistics.median(p[0] for p in inliers)
+        final_lng = statistics.median(p[1] for p in inliers)
+        closest = min(inliers, key=lambda p: _haversine_km(p[0], p[1], final_lat, final_lng))
+        return {
+            "lat": round(final_lat, 6),
+            "lon": round(final_lng, 6),
+            "formatted_address": closest[2],
+            "sample_count": len(inliers),
+        }

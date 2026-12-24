@@ -12,7 +12,6 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     SECRET_KEY: str = "dev_secret_key_change_in_production"
     
-    # CORS Configuration
     CORS_ORIGINS: list[str] = [
         "http://localhost:3000",
         "http://localhost:5173",
@@ -20,36 +19,31 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
-    # Security & Rate Limiting (load từ .env)
     RATE_LIMIT_PER_MINUTE: int = 120
     RATE_LIMIT_ENABLED: bool = True
     SQL_INJECTION_CHECK_ENABLED: bool = True
 
-    # Embedding Configuration (load từ .env)
     EMBEDDING_MODEL_NAME: str = "intfloat/multilingual-e5-base"
     EMBEDDING_DIMENSION: int = 768
     EMBEDDING_BATCH_SIZE: int = 32
 
-    # PostgreSQL Database Configuration (load từ .env)
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = ""
     POSTGRES_DB: str = "smart_housing_db"
 
-    # Database URL Override (nếu set thì ưu tiên sử dụng)
     DATABASE_URL: Optional[str] = None
 
-    # Database Connection Pool Settings (load từ .env)
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT: int = 30
     DB_POOL_RECYCLE: int = 1800
     DB_POOL_PRE_PING: bool = True
 
-    # Geocoding & Persistent Cache Settings
+    GOOGLE_PLACES_API_KEY: Optional[str] = None
     GEOAPIFY_API_KEY: Optional[str] = None
-    GEOCODE_CACHE_TTL_SECONDS: int = 2592000  # 30 ngày
+    GEOCODE_CACHE_TTL_SECONDS: int = 2592000
 
     @property
     def sync_database_url(self) -> str:

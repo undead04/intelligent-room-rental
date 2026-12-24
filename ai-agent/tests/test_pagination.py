@@ -22,7 +22,6 @@ def test_retrieval_prefetches_up_to_50_rooms_and_caps_at_10_pages():
         nlu("new_search", location_text="UIT", location_kind="place", max_price=4_500_000),
     ).on("Advice", GOOD_ADVICE)
 
-    # Giả lập Backend trả 50 phòng (thậm chí >50 nếu raw có 55): vẫn giới hạn 10 trang (50 phòng)
     h = Harness(llm, _many_rooms(55))
     r = h.turn("tìm phòng gần UIT dưới 4tr5")
 
@@ -42,7 +41,6 @@ def test_chat_page_navigation_next_specific_prev_first_last_and_bounds():
         .on(
             "TurnAnalysis",
             nlu("new_search", location_text="UIT", location_kind="place", max_price=4_500_000),
-            # Lượt 2..7: NLU trả quyết định chuyển trang có cấu trúc
             nlu("refine_search").model_copy(update={"page_action": "next"}),
             nlu("refine_search").model_copy(update={"page_action": "goto", "target_page": 4}),
             nlu("refine_search").model_copy(update={"page_action": "prev"}),
@@ -52,37 +50,31 @@ def test_chat_page_navigation_next_specific_prev_first_last_and_bounds():
         )
         .on("Advice", GOOD_ADVICE)
     )
-    h = Harness(llm, _many_rooms(22))  # 22 phòng -> 5 trang (trang 5 có 2 phòng)
+    h = Harness(llm, _many_rooms(22))
 
     r1 = h.turn("tìm phòng gần UIT dưới 4tr5")
     assert len(h.search_calls) == 1
     assert r1.page == 1 and r1.total_pages == 5 and r1.total_rooms == 22
 
-    # 1. "cần những phòng khác" -> tự nhảy sang Trang 2 theo offset=5 (0 gọi lại search_calls!)
     r2 = h.turn("cần những phòng khác")
     assert len(h.search_calls) == 1
     assert r2.page == 2 and r2.total_pages == 5 and [rm.rank for rm in r2.rooms] == [6, 7, 8, 9, 10]
     assert "Phòng số 6" in r2.text_reply and "Top 7" in r2.text_reply
 
-    # 2. Đích danh "qua trang 4 đi" -> Trang 4
     r4 = h.turn("qua trang 4 đi")
     assert len(h.search_calls) == 1
     assert r4.page == 4 and [rm.rank for rm in r4.rooms] == [16, 17, 18, 19, 20]
 
-    # 3. "trang trước" -> Trang 3
     r3 = h.turn("xem trang trước")
     assert r3.page == 3 and [rm.rank for rm in r3.rooms] == [11, 12, 13, 14, 15]
 
-    # 4. "trang cuối" -> Trang 5 (2 phòng: rank 21, 22)
     r5 = h.turn("xem trang cuối")
     assert r5.page == 5 and [rm.rank for rm in r5.rooms] == [21, 22]
 
-    # 5. Đã ở trang cuối mà vẫn đòi "cần những phòng khác" -> báo hết, giữ nguyên trang 5
     r_over = h.turn("cần những phòng khác")
     assert r_over.page == 5 and [rm.rank for rm in r_over.rooms] == [21, 22]
     assert "22 phòng" in r_over.text_reply and "5 trang" in r_over.text_reply
 
-    # 6. "trang đầu" -> Trang 1
     r_first = h.turn("về trang đầu")
     assert r_first.page == 1 and [rm.rank for rm in r_first.rooms] == [1, 2, 3, 4, 5]
 
@@ -129,10 +121,10 @@ def test_page_3_global_rank_followup_top1_vs_top12_vs_current_page_first(monkeyp
         .on(
             "TurnAnalysis",
             nlu("new_search", location_text="UIT", location_kind="place", max_price=4_500_000),
-            nlu("refine_search").model_copy(update={"page_action": "goto", "target_page": 3}),  # qua trang 3
-            nlu("room_followup").model_copy(update={"referenced_room_rank": 1}),   # hỏi top 1
-            nlu("room_followup").model_copy(update={"referenced_room_rank": 12}),  # hỏi top 12
-            nlu("room_followup").model_copy(update={"referenced_room_rank": None, "followup_current_page_first": True}),  # hỏi phòng đầu trang này
+            nlu("refine_search").model_copy(update={"page_action": "goto", "target_page": 3}),
+            nlu("room_followup").model_copy(update={"referenced_room_rank": 1}),
+            nlu("room_followup").model_copy(update={"referenced_room_rank": 12}),
+            nlu("room_followup").model_copy(update={"referenced_room_rank": None, "followup_current_page_first": True}),
         )
         .on("Advice", GOOD_ADVICE)
     )
@@ -141,15 +133,12 @@ def test_page_3_global_rank_followup_top1_vs_top12_vs_current_page_first(monkeyp
     r_p3 = h.turn("qua trang 3")
     assert r_p3.page == 3 and [rm.rank for rm in r_p3.rooms] == [11, 12, 13, 14, 15]
 
-    # 1. Hỏi 'phòng top 1' khi đang đứng ở Trang 3 -> phải fetch detail của nhatot_1!
     h.turn("phòng top 1 tiền cọc bao nhiêu?")
     assert detail_calls[-1] == "nhatot_1"
 
-    # 2. Hỏi 'phòng số 12' khi đang đứng ở Trang 3 -> phải fetch detail của nhatot_12!
     h.turn("phòng số 12 điện nước sao?")
     assert detail_calls[-1] == "nhatot_12"
 
-    # 3. Hỏi 'phòng đầu tiên trang này' -> phải fetch detail của nhatot_11!
     h.turn("phòng đầu tiên trang này có nuôi pet không?")
     assert detail_calls[-1] == "nhatot_11"
 
@@ -172,7 +161,6 @@ def test_session_rooms_rest_endpoint_and_sqlite_persistence(tmp_path, monkeypatc
     assert body["total_pages"] == 5
     assert [r["id"] for r in body["rooms"]] == ["r_16", "r_17", "r_18", "r_19", "r_20"]
 
-    # Reload SQLite bằng store mới -> current_page & paged_rooms vẫn còn nguyên
     store_reloaded = PersistentSessionStore(db_path)
     reloaded = store_reloaded.get_or_create_session("sess-page-test")
     assert reloaded.current_page == 4
@@ -379,7 +367,6 @@ def test_room_details_cache_persists_across_sqlite_reload(tmp_path, monkeypatch)
     run_turn(g1, "phòng 1 cọc bao nhiêu?", session_id="persist-detail")
     assert detail_calls == ["nhatot_1"]
 
-    # Reload bằng store & graph mới hoàn toàn
     store2 = PersistentSessionStore(db_path)
     reloaded = store2.get_or_create_session("persist-detail")
     assert "nhatot_1" in reloaded.room_details_cache
@@ -467,14 +454,12 @@ def test_chat_and_rest_pagination_include_page_insights_and_analysis(tmp_path, m
     assert "⚖️ **So với Top 7:**" in r_p2.text_reply
     assert "📋 **Lưu ý khi đi xem phòng:**" in r_p2.text_reply
 
-    # Kiểm chứng input gửi vào Advice ở lượt tìm kiếm (offset=0) và lượt phân trang (offset=5) dùng chung 1 cấu trúc prompt
     advice_calls = [msgs for name, msgs in llm.calls if name == "Advice"]
     assert len(advice_calls) == 2
-    assert advice_calls[0][0][1] == advice_calls[1][0][1]  # cùng System Prompt
+    assert advice_calls[0][0][1] == advice_calls[1][0][1]
     assert "<criteria>" in advice_calls[1][1][1] and "<rooms_data>" in advice_calls[1][1][1]
     assert '"nhatot_6"' in advice_calls[1][1][1] and '"nhatot_1"' not in advice_calls[1][1][1]
 
-    # Kiểm tra REST endpoint GET /api/v1/session/{session_id}/rooms cũng trả về insights của trang 3
     db_path = tmp_path / "page_insights.db"
     store = PersistentSessionStore(db_path)
     monkeypatch.setattr(api_routes, "SESSION_STORE", store)
@@ -535,13 +520,11 @@ def test_page_navigation_routes_through_decision_and_verify_with_llm_analysis_an
     assert len(h.search_calls) == 1
 
     res = h.turn("ok đc rồi zay trang thứ 2 đi")
-    # 0 gọi search_rooms lại
     assert len(h.search_calls) == 1
     assert res.searched is False
     assert res.page == 2
     assert [r.rank for r in res.rooms] == [6, 7, 8, 9, 10]
-    # Kiểm chứng decision_agent nhận input cùng cấu trúc y hệt search (chỉ đổi tập 5 phòng ở offset=5)
-    assert len(agent.inputs) == 3  # 1 search + 1 draft lỗi '---' + 1 retry
+    assert len(agent.inputs) == 3
     assert len(agent.inputs[0]["messages"]) == len(agent.inputs[1]["messages"]) == 3
     search_ctx = agent.inputs[0]["messages"][0].content
     page2_ctx = agent.inputs[1]["messages"][0].content
@@ -561,7 +544,6 @@ def test_page_navigation_routes_through_decision_and_verify_with_llm_analysis_an
     assert "verify_node" in nodes_seen
     assert "retrieval_node" not in nodes_seen
 
-    # Kiểm chứng thêm đường fallback template_reply chung khi Advice lỗi/None ở trang 3 (offset=10)
     llm_fb = (
         FakeLLM()
         .on(
@@ -593,7 +575,7 @@ def test_llm_page_navigation_handles_goto_overbound_and_intent_only_fallback():
         )
         .on("Advice", GOOD_ADVICE)
     )
-    h = Harness(llm, _many_rooms(24))  # 24 phòng -> 5 trang
+    h = Harness(llm, _many_rooms(24))
     h.turn("tìm phòng gần UIT dưới 4tr")
     assert len(h.search_calls) == 1
 
@@ -628,12 +610,10 @@ def test_pagination_module_parse_and_plan_boundaries():
     assert is_effective_patch_empty_for_pagination(PreferencePatch(max_price=3_000_000), pref) is False
     assert is_effective_patch_empty_for_pagination(PreferencePatch(allowed_room_types=[RoomType.STUDIO]), pref) is False
 
-    # Happy path: goto / first / last / next / prev & intent-only fallback -> next
     assert parse_page_navigation(TurnAnalysis(intent="page_navigation", page_action="goto", target_page=3), 1, 5, pref) == 3
     assert parse_page_navigation(TurnAnalysis(intent="page_navigation"), 2, 5, pref) == 3
     assert parse_page_navigation(TurnAnalysis(intent="page_navigation", page_action="prev"), 1, 5, pref) == 0
 
-    # Negative boundaries: có filter mới, ưu tiên mới, hỏi phòng hoặc multi-intent -> không hijack thành phân trang
     assert parse_page_navigation(
         TurnAnalysis(intent="refine_search", page_action="next", patch=PreferencePatch(max_price=3_000_000)),
         1, 5, pref,
@@ -651,7 +631,6 @@ def test_pagination_module_parse_and_plan_boundaries():
         1, 5, pref,
     ) is None
 
-    # plan_page_navigation khi quay về trước Trang 1 -> direct_reply=True, page_switched=False
     pool = [RoomItem.from_backend_result(raw_room(i), rank=i) for i in range(1, 11)]
     sess = SimpleNamespace(page_size=5, current_page=1)
     underflow = plan_page_navigation(TurnAnalysis(intent="page_navigation", page_action="prev"), sess, pref, pool)

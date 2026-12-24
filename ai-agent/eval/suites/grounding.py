@@ -7,7 +7,6 @@ from eval.datasets.grounding import GroundingCase, generate
 from eval.metrics import rate
 from safety.grounding import verify_answer_grounding
 
-# trả True nếu câu trả lời BỊ GẮN CỜ (có lỗi)
 Checker = Callable[[GroundingCase], bool]
 SYSTEMS: dict[str, Checker] = {
     "new": lambda c: not verify_answer_grounding(c.answer, c.rooms, c.pref, extra_texts=c.evidence).is_grounded,

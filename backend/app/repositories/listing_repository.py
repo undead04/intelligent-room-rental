@@ -242,7 +242,7 @@ class ListingRepository:
 
     def vector_search(
         self,
-        query_vector: list[float],  # Đảm bảo nhận vào list[float]
+        query_vector: list[float],
         query_text: Optional[str] = None,
         city_id: int | None = None,
         district_id: int | None = None,
@@ -259,6 +259,7 @@ class ListingRepository:
         model_name: Optional[str] = None,
         lat: float | None = None,
         lng: float | None = None,
+        anchors: Optional[list[dict[str, Any]]] = None,
         max_distance_km: float | None = None,
         amenities: list[Any] | None = None,
         excluded_room_types: list[Any] | None = None,
@@ -290,7 +291,6 @@ class ListingRepository:
         sparse_score_col = func.ts_rank_cd(ts_vector, ts_query).label("sparse_score")
         has_fts_query = bool(or_query_str or clean_query)
 
-        # Lọc cứng dùng chung cho toàn bộ nhánh ứng viên
         filter_q = (
             self.db.query(Listing.id)
             .join(ListingEmbedding, Listing.id == ListingEmbedding.listing_id)
@@ -342,30 +342,55 @@ class ListingRepository:
             min_bathrooms=min_bathrooms,
         )
 
+        spatial_points: list[tuple[float, float]] = []
+        if anchors:
+            for item in anchors:
+                if not isinstance(item, dict):
+                    continue
+                a_lat, a_lng = item.get("lat"), item.get("lng")
+                if a_lat is None or a_lng is None:
+                    continue
+                try:
+                    spatial_points.append((float(a_lat), float(a_lng)))
+                except (ValueError, TypeError):
+                    continue
+        elif lat is not None and lng is not None:
+            spatial_points.append((float(lat), float(lng)))
+
         haversine_expr = None
-        if lat is not None and lng is not None and max_distance_km:
-            lat_delta = float(max_distance_km) / 110.574
-            lng_delta = float(max_distance_km) / max(10.0, 111.320 * math.cos(math.radians(lat)))
+        if spatial_points and max_distance_km:
+            max_d = float(max_distance_km)
+            bbox_clauses = []
+            haversine_exprs = []
+            for p_lat, p_lng in spatial_points:
+                lat_delta = max_d / 110.574
+                lng_delta = max_d / max(10.0, 111.320 * math.cos(math.radians(p_lat)))
+                bbox_clauses.append(
+                    (Listing.lat >= p_lat - lat_delta)
+                    & (Listing.lat <= p_lat + lat_delta)
+                    & (Listing.lng >= p_lng - lng_delta)
+                    & (Listing.lng <= p_lng + lng_delta)
+                )
+                haversine_exprs.append(
+                    2.0 * 6371.0 * func.asin(
+                        func.sqrt(
+                            func.least(
+                                1.0,
+                                func.pow(func.sin(func.radians(Listing.lat - p_lat) / 2.0), 2)
+                                + func.cos(func.radians(p_lat))
+                                * func.cos(func.radians(Listing.lat))
+                                * func.pow(func.sin(func.radians(Listing.lng - p_lng) / 2.0), 2),
+                            )
+                        )
+                    )
+                )
             filter_q = filter_q.filter(
                 Listing.lat.isnot(None),
                 Listing.lng.isnot(None),
-                Listing.lat >= lat - lat_delta,
-                Listing.lat <= lat + lat_delta,
-                Listing.lng >= lng - lng_delta,
-                Listing.lng <= lng + lng_delta,
+                bbox_clauses[0] if len(bbox_clauses) == 1 else or_(*bbox_clauses),
             )
-            haversine_expr = 2.0 * 6371.0 * func.asin(
-                func.sqrt(
-                    func.least(
-                        1.0,
-                        func.pow(func.sin(func.radians(Listing.lat - lat) / 2.0), 2)
-                        + func.cos(func.radians(lat))
-                        * func.cos(func.radians(Listing.lat))
-                        * func.pow(func.sin(func.radians(Listing.lng - lng) / 2.0), 2),
-                    )
-                )
-            )
-            filter_q = filter_q.filter(haversine_expr <= float(max_distance_km))
+            haversine_expr = haversine_exprs[0] if len(haversine_exprs) == 1 else func.least(*haversine_exprs)
+            filter_q = filter_q.filter(haversine_expr <= max_d)
 
         if amenities:
             for am in amenities:
@@ -391,7 +416,6 @@ class ListingRepository:
                         func.coalesce(cast(Listing.concept_scores.op("->>")(clean_code), Float), 0.0) >= 0.5
                     )
 
-        # Lấy tập ứng viên qua CTE 2 nhánh (Dense + Sparse) + RRF + nhánh Geo/Price dự phòng
         geo_col = haversine_expr.label("geo_dist") if haversine_expr is not None else cast(0.0, Float).label("geo_dist")
         filtered_cte = (
             filter_q.with_entities(
@@ -430,7 +454,6 @@ class ListingRepository:
             sparse_q = sparse_q.filter(cast(False, Listing.is_active.type))
         sparse_top = sparse_q.order_by(filtered_cte.c.sparse_score.desc()).limit(branch_k).cte("sparse_top")
 
-        # Gộp điểm RRF giữa dense_top và sparse_top
         rrf_score_expr = (
             case((dense_top.c.dense_rank.isnot(None), alpha / (RRF_K + dense_top.c.dense_rank)), else_=0.0)
             + case((sparse_top.c.sparse_rank.isnot(None), (1.0 - alpha) / (RRF_K + sparse_top.c.sparse_rank)), else_=0.0)
@@ -441,7 +464,6 @@ class ListingRepository:
         hybrid_sim_expr = (alpha * dense_sim_expr + (1.0 - alpha) * sparse_norm_expr).label("hybrid_sim")
 
         if limit >= 100:
-            # Chế độ pool cho MCDM Reranker: dành riêng slot cho RRF + vị trí gần + giá hời
             rrf_budget = max(1, int(limit * 0.6))
             geo_budget = max(1, int(limit * 0.2)) if haversine_expr is not None else 0
             price_budget = max(1, limit - rrf_budget - geo_budget)
@@ -469,7 +491,6 @@ class ListingRepository:
                 union_parts.append(geo_ids_sel)
             pool_cte = union(*union_parts).cte("candidate_pool")
         else:
-            # Caller gọi trực tiếp với limit nhỏ: lấy đúng Top-K theo RRF
             pool_cte = (
                 self.db.query(filtered_cte.c.listing_id.label("listing_id"))
                 .outerjoin(dense_top, filtered_cte.c.listing_id == dense_top.c.listing_id)

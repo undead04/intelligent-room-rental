@@ -38,7 +38,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not self.enabled:
             return await call_next(request)
 
-        # Bỏ qua các path nằm trong whitelist (Swagger Docs, Health check)
         if request.url.path in self.whitelist_paths:
             return await call_next(request)
 
@@ -47,7 +46,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         window_start = now - 60.0
 
         with self._lock:
-            # Định kỳ dọn sạch toàn bộ dictionary để giải phóng RAM các IP cũ
             self._cleanup_counter += 1
             if self._cleanup_counter >= 200:
                 self._cleanup_counter = 0
@@ -55,11 +53,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 for ip in stale_ips:
                     del self._history[ip]
 
-            # Dọn dẹp các bản ghi cũ hơn 60 giây của IP hiện tại
             timestamps = [t for t in self._history[client_ip] if t > window_start]
 
             if len(timestamps) >= self.requests_per_minute:
-                # Quá số lượng yêu cầu cho phép trong 1 phút
                 oldest = timestamps[0]
                 retry_after = max(1, int(60.0 - (now - oldest)))
                 request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
@@ -86,7 +82,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     },
                 )
 
-            # Ghi nhận lượt gọi mới
             timestamps.append(now)
             self._history[client_ip] = timestamps
             remaining = self.requests_per_minute - len(timestamps)

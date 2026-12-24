@@ -31,9 +31,9 @@ flowchart TD
 
 ## 2. Cơ Chế Lọc Không Gian & Ràng Buộc Cứng (Spatial & Hard Filtering)
 
-- **Spatial Pre-filter & Exact Haversine Filter (Lọc không gian 2 lớp):**
-  1. *Lớp 1 (Bounding Box SQL Pre-filter):* Khung giới hạn toạ độ hộp chữ nhật (`lat BETWEEN lat_min AND lat_max`, `lng BETWEEN lng_min AND lng_max`) tại CSDL để loại bỏ nhanh các tin đăng ngoài vùng và tận dụng index B-tree.
-  2. *Lớp 2 (Exact Haversine Great-Circle Filter):* Tính khoảng cách đường cong mặt cầu chính xác theo toạ độ địa lý (`haversine_km(lat, lng) <= max_distance_km`), loại bỏ triệt để các tin nằm ở 4 góc chéo của Bounding Box.
+- **Spatial Pre-filter & Exact Haversine Filter (Lọc không gian 2 lớp, hỗ trợ Single-Point & Multi-Anchor Corridor Search):**
+  1. *Lớp 1 (Bounding Box SQL Pre-filter):* Khung giới hạn toạ độ hộp chữ nhật (`lat BETWEEN lat_min AND lat_max`, `lng BETWEEN lng_min AND lng_max`) tại CSDL; khi truyền `anchors: [{name, lat, lng}]` (tối đa 20 điểm mốc, vd các ga Metro), hệ thống ghép **Union Bounding Box** (`OR`) quanh toàn bộ các điểm mốc.
+  2. *Lớp 2 (Exact Haversine Great-Circle Filter):* Tính khoảng cách đường cong mặt cầu chính xác (`haversine_km <= max_distance_km`); với Multi-Anchor dùng $d_{\min} = \min_{a \in \text{anchors}} \text{haversine}(\text{room}, a)$ qua SQL `func.least(...)`, và MCDM Reranker trả kèm `nearest_anchor` + `distance_km` trong `VectorSearchResult` / `explain_match`.
 - **Lọc Tập Đa Loại Phòng (`room_type` / `allowed_room_types`):** Hỗ trợ tìm kiếm đồng thời nhiều loại hình phòng qua điều kiện SQL `Listing.room_type_id.in_(type_ids)` linh hoạt.
 - **Ánh Xạ Ngữ Nghĩa Cho Tiện Ích Tổng Hợp:**
   - `safe_area`: Ánh xạ từ tổ hợp an ninh (`camera`, `guard`, `fingerprint_lock`) và khu dân trí cao.
@@ -68,10 +68,15 @@ Sắp xếp lại tập ứng viên ban đầu theo 5 trụ cột:
 
 ## 4. Dịch Vụ Định Vị Tọa Độ Backend (`GET /api/v1/geocode/`)
 
-Phân hệ Geocoding (`backend/app/services/geocoder.py`, `schemas/geocode.py`, `controllers/geocoding_controller.py`) phân giải tên địa điểm đầu vào kèm `hint` khu vực thành tọa độ chính xác hoặc danh sách ứng viên đa nghĩa:
+Phân hệ Geocoding (`backend/app/services/geocoder.py`, `schemas/geocode.py`, `controllers/geocoding_controller.py`, `repositories/location_repository.py`) phân giải tên địa điểm đầu vào kèm `hint` khu vực thành tọa độ chính xác hoặc danh sách ứng viên đa nghĩa:
 
 - **Region Bounding-Box Guard (`REGION_BBOXES`):** Khai báo khung tọa độ cho 6 vùng hỗ trợ (`TP.HCM`, `Hà Nội`, `Đà Nẵng`, `Bình Dương`, `Đồng Nai`, `Cần Thơ`, giữ vùng giao thoa quanh Làng ĐH Thủ Đức – Dĩ An). Khi `hint` xác định được vùng, mọi ứng viên nằm ngoài vùng bị loại bỏ thay vì trả nhầm tỉnh khác.
-- **Top-5, Geoapify & Gom Cụm Đa Cơ Sở (`AMBIGUOUS_CLUSTER_KM = 0.5`, `BROAD_AREA_CLUSTER_KM = 3.5`):** Sử dụng duy nhất **Geoapify Geocoding API** (`/v1/geocode/search`, `format=json`, `lang=vi`, `filter=rect:...` khi có vùng hoặc `countrycode:vn`, cấu hình qua `GEOAPIFY_API_KEY`). Mọi ứng viên đều đi qua bộ lọc độ khớp token định danh riêng (`_is_candidate_relevant`) để loại bỏ kết quả rác khi tìm địa danh không tồn tại. Các điểm cách nhau $\le 500\text{ m}$ (hoặc $\le 3.5\text{ km}$ đối với khu đô thị/KCN/làng đại học rộng) được gộp thành 1 điểm; nếu còn $\ge 2$ cụm phân tán, hệ thống trả `ambiguous = True` kèm `candidates`.
-- **Persistent SQLite Cache (`GeocodeCache`):** Lưu bền vững kết quả thành công trên đĩa (`backend/data/geocode_cache.sqlite`, chế độ SQLite WAL) theo khóa chuẩn hóa `(query_norm, hint_norm)` với TTL cấu hình được (`GEOCODE_CACHE_TTL_SECONDS`, mặc định 30 ngày), thay thế cho `@lru_cache` trên RAM.
+- **Chuỗi Multi-Provider (không dùng Nominatim/OSM):**
+  1. **Google Places API (New) — Text Search (`Primary`):** Gọi `POST https://places.googleapis.com/v1/places:searchText` khi cấu hình `GOOGLE_PLACES_API_KEY`, khóa cứng `X-Goog-FieldMask: places.displayName,places.formattedAddress,places.location,places.types` (Pro SKU — 5,000 req/tháng miễn phí), gắn `locationRestriction` theo `REGION_BBOXES`, tối đa 2 biến thể truy vấn đầu.
+  2. **Geoapify Geocoding API (`Fallback`):** Gọi `/v1/geocode/search` (`format=json`, `lang=vi`, `filter=rect:...` hoặc `countrycode:vn`, cấu hình qua `GEOAPIFY_API_KEY`) khi Google thiếu key hoặc không trả kết quả hợp lệ.
+  3. **DB Listing Centroid Fallback (`Last-resort`):** Lazy session gọi `LocationRepository.infer_place_centroid_from_listings()` suy ra tâm tọa độ (median `lat, lng`) từ các tin đăng active khớp mạnh địa danh trong PostgreSQL `listings` (chỉ chấp nhận khi có `>= 3` tin inlier và tỉ lệ tập trung `>= 50%`, `provider="ListingsDB"`).
+- **Lọc Relevance Theo Cụm Tiền Tố & Lõi POI (`_extract_distinctive_tokens`, `_is_candidate_relevant`):** Thay lọc stopword từ đơn mù bằng gỡ cụm tiền tố loại hình ở đầu chuỗi (`_LEADING_TYPE_PREFIX_RE`) và gỡ cụm hành chính (`_ADMIN_PHRASES_SORTED`) khi vẫn còn token lõi. Giữ nguyên cụm ngắn đặc thù như `ngã tư ga`, `bến thành`, `làng đại học` để không mất tên riêng và chặn kết quả lạc đề (`Chợ Thủ Đức` cho `UIT Thủ Đức`, `Cá Lăng` cho `Làng đại học`, `ĐH Sư phạm Q5` cho `ĐH Sư phạm Kỹ thuật`).
+- **Gom Cụm Đa Cơ Sở (`AMBIGUOUS_CLUSTER_KM = 0.5`, `BROAD_AREA_CLUSTER_KM = 3.5`):** Các điểm cách nhau $\le 500\text{ m}$ (hoặc $\le 3.5\text{ km}$ đối với khu đô thị/KCN/làng đại học rộng) được gộp thành 1 điểm; nếu còn $\ge 2$ cụm phân tán, hệ thống trả `ambiguous = True` kèm `candidates`.
+- **Persistent SQLite Cache (`GeocodeCache`, khóa `v5`):** Lưu bền vững kết quả thành công trên đĩa (`backend/data/geocode_cache.sqlite`, chế độ SQLite WAL) theo khóa chuẩn hóa `v5||{query_norm}||{hint_norm}` với TTL cấu hình được (`GEOCODE_CACHE_TTL_SECONDS`, mặc định 30 ngày).
 
 

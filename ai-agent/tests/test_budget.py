@@ -16,7 +16,7 @@ def test_market_stats_from_backend():
     for bad in (None, {}, {"minimum_price_vnd": 0}, {"minimum_price_vnd": "abc"}, "x", []):
         assert MarketStats.from_backend(bad) is None
     assert not MarketStats.from_backend({"minimum_price_vnd": 1_000_000, "total_listings": MIN_SAMPLE - 1}).reliable
-    assert MarketStats.from_backend({"minimum_price_vnd": 1_000_000}).reliable          # không báo số lượng -> không bác bỏ
+    assert MarketStats.from_backend({"minimum_price_vnd": 1_000_000}).reliable
 
 
 @pytest.mark.parametrize("user_max", [None, 0, -5])
@@ -25,7 +25,7 @@ def test_no_budget_no_proposal(user_max):
 
 
 def test_no_market_data_never_claims_gap_and_invents_nothing():
-    bp = propose_budget(1_200_000, None, area_name="Q1")             # bản cũ bịa giá sàn 2tr/3.2tr ở đây
+    bp = propose_budget(1_200_000, None, area_name="Q1")
     assert not bp.is_market_gap and not bp.has_market_data and bp.market is None
     assert bp.user_budget == 1_200_000
 
@@ -34,14 +34,14 @@ def test_market_gap_uses_market_floor():
     m = MarketStats(min_price=2_000_000, avg_price=3_000_000, total_listings=100)
     bp = propose_budget(1_500_000, m)
     assert bp.is_market_gap and bp.market is not None and bp.market.min_price == 2_000_000 and bp.market.min_price > bp.user_budget
-    assert propose_budget(1_900_000, m).is_market_gap                  # nhỏ hơn giá sàn (4% dưới sàn) -> vẫn bật market gap
-    boundary = propose_budget(2_000_000, m)                            # đúng bằng giá sàn -> chưa coi là gap
+    assert propose_budget(1_900_000, m).is_market_gap
+    boundary = propose_budget(2_000_000, m)
     assert not boundary.is_market_gap
     assert not propose_budget(2_500_000, m).is_market_gap
 
 
 def test_unreliable_sample_blocks_gap_claim():
-    m = MarketStats(min_price=2_000_000, total_listings=3)            # giá sàn từ 3 tin đăng dị thường
+    m = MarketStats(min_price=2_000_000, total_listings=3)
     bp = propose_budget(1_000_000, m)
     assert not bp.is_market_gap and bp.user_budget == 1_000_000
 
@@ -49,11 +49,10 @@ def test_unreliable_sample_blocks_gap_claim():
 def test_dormitory_suggestion_rules():
     assert propose_budget(1_800_000).suggest_dormitory
     assert not propose_budget(2_500_000).suggest_dormitory
-    assert not propose_budget(1_800_000, excluded_room_types=[RoomType.SLEEPBOX]).suggest_dormitory   # đã loại trừ thì không gợi ý
+    assert not propose_budget(1_800_000, excluded_room_types=[RoomType.SLEEPBOX]).suggest_dormitory
     assert propose_budget(1_800_000, excluded_room_types=[RoomType.STUDIO]).suggest_dormitory
 
 
-# ---------------- cache + fetch ----------------
 class Clock:
     t = 0.0
     def __call__(self): return self.t
@@ -65,7 +64,7 @@ def test_ttl_cache_expiry_and_negative_caching():
     c.set("a", 1); c.set("none", None)
     assert c.get("a") == (True, 1) and c.get("none") == (True, None)
     clk.t = 11
-    assert c.get("none") == (False, None) and c.get("a") == (True, 1)      # lỗi hết hạn sớm hơn
+    assert c.get("none") == (False, None) and c.get("a") == (True, 1)
     clk.t = 101
     assert c.get("a") == (False, None)
 
@@ -83,7 +82,7 @@ def test_fetch_never_guesses_city_and_caches():
         calls.append(kw)
         return {"minimum_price_vnd": 2_000_000, "total_listings": 50}
     cache = TTLCache()
-    assert fetch_market_stats(fetcher, city_id=None, cache=cache) is None and calls == []   # không có city -> không gọi, không đoán 79
+    assert fetch_market_stats(fetcher, city_id=None, cache=cache) is None and calls == []
     assert fetch_market_stats(None, city_id=79, cache=cache) is None
     a = fetch_market_stats(fetcher, city_id=79, district_id=5, room_type_id=1, cache=cache)
     b = fetch_market_stats(fetcher, city_id=79, district_id=5, room_type_id=1, cache=cache)
@@ -98,7 +97,7 @@ def test_fetch_error_is_cached_as_miss():
     cache = TTLCache()
     assert fetch_market_stats(boom, city_id=79, cache=cache) is None
     assert fetch_market_stats(boom, city_id=79, cache=cache) is None
-    assert len(calls) == 1                                               # không gọi lại mỗi lượt khi backend sập
+    assert len(calls) == 1
 
 
 def test_default_city_is_explicit_config(monkeypatch):

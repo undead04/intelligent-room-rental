@@ -32,7 +32,7 @@ def populate(store, sid="a"):
 
 def test_state_survives_restart(db):
     populate(PersistentSessionStore(db))
-    fresh = PersistentSessionStore(db).get_or_create_session("a")                      # "khởi động lại": store mới, cùng file
+    fresh = PersistentSessionStore(db).get_or_create_session("a")
     p = fresh.preferences
     assert (p.max_price, p.amenities, p.allowed_room_types, p.excluded_room_types) == (3_000_000, [Amenity.AIRCON], [RoomType.STUDIO], [RoomType.SLEEPBOX])
     assert (p.location_text, p.location_kind, p.city_id, p.district_id) == ("Dĩ An", "admin", 74, 724)
@@ -51,18 +51,18 @@ def test_same_object_within_a_process_so_nodes_see_each_others_changes(db):
 def test_other_worker_newer_version_is_picked_up(db):
     w1, w2 = PersistentSessionStore(db), PersistentSessionStore(db)
     populate(w1)
-    assert w2.get_or_create_session("a").preferences.max_price == 3_000_000           # w2 nạp từ DB
+    assert w2.get_or_create_session("a").preferences.max_price == 3_000_000
     s2 = w2.get_or_create_session("a")
     s2.preferences.max_price = 5_000_000
     w2.commit_turn(s2, "nâng giá", "ok", [], searched=False)
-    seen = w1.get_or_create_session("a")                                               # w1 còn cache cũ -> phải tải lại
+    seen = w1.get_or_create_session("a")
     assert seen.preferences.max_price == 5_000_000 and seen.version == 2 and len(seen.history) == 4
 
 
 def test_unsaved_changes_are_not_persisted_until_commit(db):
     w1 = PersistentSessionStore(db)
     w1.get_or_create_session("a").preferences.max_price = 9.0
-    assert PersistentSessionStore(db).get_or_create_session("a").preferences.max_price is None     # lượt bị chặn/không commit: không ghi
+    assert PersistentSessionStore(db).get_or_create_session("a").preferences.max_price is None
 
 
 def test_ttl_expiry_removes_persisted_row(db):
@@ -91,7 +91,7 @@ def test_corrupt_payload_starts_fresh_and_does_not_crash(db):
     fresh = PersistentSessionStore(db).get_or_create_session("a")
     assert fresh.preferences.max_price is None
     s2 = PersistentSessionStore(db)
-    s2.commit_turn(s2.get_or_create_session("a"), "u", "a", [])                         # ghi lại bình thường
+    s2.commit_turn(s2.get_or_create_session("a"), "u", "a", [])
     assert PersistentSessionStore(db).get_or_create_session("a").history == [("user", "u"), ("assistant", "a")]
 
 
@@ -106,8 +106,8 @@ def test_requires_session_id_and_isolates_sessions(db):
 def test_db_failure_degrades_to_memory(tmp_path):
     s = PersistentSessionStore(str(tmp_path / "ok.db"))
     ses = s.get_or_create_session("a")
-    s._path = str(tmp_path / "không_có_thư_mục" / "x.db")                               # đường dẫn hỏng sau khi khởi tạo
-    s.commit_turn(ses, "u", "a", [room(1)], searched=True)                             # không ném lỗi
+    s._path = str(tmp_path / "không_có_thư_mục" / "x.db")
+    s.commit_turn(ses, "u", "a", [room(1)], searched=True)
     assert s.get_or_create_session("a") is ses and len(ses.last_rooms) == 1
 
 
@@ -130,7 +130,7 @@ def test_graph_runs_on_persistent_store_and_resumes_after_restart(db):
     h1 = Harness(llm, rooms)
     h1.deps.sessions = PersistentSessionStore(db)
     h1.turn("tìm phòng gần UIT")
-    h2 = Harness(llm, rooms)                                                           # tiến trình mới
+    h2 = Harness(llm, rooms)
     h2.deps.sessions = PersistentSessionStore(db)
     r = h2.turn("so sánh top 1 và top 2")
-    assert len(h2.search_calls) == 0 and len(r.rooms) == 2 and r.current_preferences.lat == 10.87     # nhớ phòng + toạ độ từ trước khi "restart"
+    assert len(h2.search_calls) == 0 and len(r.rooms) == 2 and r.current_preferences.lat == 10.87

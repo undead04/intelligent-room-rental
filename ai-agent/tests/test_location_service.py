@@ -63,15 +63,15 @@ def test_resolves_city_district_ward_single_names():
     assert r.kind == "admin" and r.level == "city" and r.city_id == 79
     r = resolve_admin("Thủ Đức", db)
     assert (r.level, r.city_id, r.district_id) == ("district", 79, 784)
-    r = resolve_admin("linh trung", db)                                   # không dấu, không tiền tố
+    r = resolve_admin("linh trung", db)
     assert (r.level, r.ward_id, r.district_id) == ("ward", 1001, 784)
-    r = resolve_admin("Quận 1", db)                                       # 'Quận 1' không bị nhầm với 'Quận 10'
+    r = resolve_admin("Quận 1", db)
     assert (r.level, r.district_id) == ("district", 760)
 
 
 def test_exact_match_rejects_server_side_substring_hits():
-    assert resolve_admin("Chợ Thủ Đức", FakeDB()).kind == "admin_not_found"      # bản cũ: data[0] = quận Thủ Đức
-    assert resolve_admin("Linh", FakeDB()).kind == "admin_not_found"              # chỉ là chuỗi con của 'Linh Trung/Xuân'
+    assert resolve_admin("Chợ Thủ Đức", FakeDB()).kind == "admin_not_found"
+    assert resolve_admin("Linh", FakeDB()).kind == "admin_not_found"
     assert resolve_admin("", FakeDB()).kind == "admin_not_found"
 
 
@@ -102,11 +102,10 @@ def test_lookup_errors_are_swallowed():
     assert resolve_admin("Thủ Đức", boom).kind == "admin_not_found"
 
 
-# ---------------- resolve_location ----------------
 def test_kind_place_goes_straight_to_geocode():
     db = FakeDB()
     r = resolve_location("Đại học Bách Khoa", "place", db, geo_ok)
-    assert r.kind == "point" and (r.lat, r.lng) == (10.87, 106.8) and db.calls == []        # không tốn truy vấn hành chính
+    assert r.kind == "point" and (r.lat, r.lng) == (10.87, 106.8) and db.calls == []
 
 
 def test_kind_admin_missing_in_db_is_admin_not_found_not_geocoded():
@@ -185,7 +184,6 @@ def test_infer_region_from_text_and_preference():
 def test_six_regions_inference_and_direct_geocode():
     from tools.location_service import infer_region_from_preference
 
-    # Kiểm tra 6 vùng & city_id Đồng Nai (75), Cần Thơ (92)
     class MockPref:
         def __init__(self, city_id=None, location_text=None):
             self.city_id = city_id
@@ -196,23 +194,19 @@ def test_six_regions_inference_and_direct_geocode():
     assert infer_region_from_location_text("Biên Hòa") == "Đồng Nai"
     assert infer_region_from_location_text("Ninh Kiều") == "Cần Thơ"
 
-    # Mọi địa điểm 'place' (kể cả 'UIT') đi trực tiếp qua Backend geocode (không dùng từ điển POI cục bộ)
     called = []
     res_uit = resolve_location("UIT", "place", FakeDB(), lambda q, h: called.append((q, h)) or {"lat": 10.87, "lng": 106.8})
     assert res_uit.kind == "point" and res_uit.lat == 10.87 and res_uit.lng == 106.8
     assert called == [("UIT", None)]
 
-    # Địa giới hành chính chưa có trong DB vẫn giữ nguyên contract admin_not_found
     called.clear()
     res_missing = resolve_location("Quảng Ngãi", "admin", FakeDB(), lambda q, h: called.append(q))
     assert res_missing.kind == "admin_not_found" and called == []
 
 
-# ---------------- resolve_location_with_retry ----------------
 def test_resolve_location_with_retry_happy_path_variant_and_llm_rewrite():
     from tools.location_service import LocationRewrite, resolve_location_with_retry
 
-    # 1. Thành công ngay lần đầu -> chỉ 1 attempt, không gọi LLM
     class _ForbiddenLLM:
         def with_structured_output(self, *_a, **_kw):
             raise AssertionError("Không được gọi LLM khi lần 0 đã phân giải thành công")
@@ -222,7 +216,6 @@ def test_resolve_location_with_retry_happy_path_variant_and_llm_rewrite():
     )
     assert r_ok.kind == "admin" and len(att_ok) == 1
 
-    # 2. Trượt lần 0 do tiền tố mô tả ("cổng sau ...") -> Retry 1 (variant) thành công không cần gọi LLM
     geo_calls: list[tuple[str, str | None]] = []
 
     def _geo_variant(q: str, hint: str | None):
@@ -238,7 +231,6 @@ def test_resolve_location_with_retry_happy_path_variant_and_llm_rewrite():
     assert len(att_var) == 2
     assert att_var[1]["stage"].startswith("retry_1")
 
-    # 3. Trượt cả lần 0 và Retry 1 -> Retry 2 gọi LLM Rewrite và thành công qua geocode
     class _RewriteLLM:
         def with_structured_output(self, schema):
             assert schema is LocationRewrite
@@ -262,13 +254,11 @@ def test_resolve_location_with_retry_happy_path_variant_and_llm_rewrite():
 def test_resolve_location_with_retry_boundaries_and_fault_resilience():
     from tools.location_service import LocationRewrite, resolve_location_with_retry
 
-    # 1. max_retries=0 -> không retry
     r0, att0 = resolve_location_with_retry(
         "cổng sau Chợ Lớn Xyz", "place", FakeDB(), lambda q, h: None, max_retries=0
     )
     assert r0.kind == "unresolved_point" and len(att0) == 1
 
-    # 2. LLM trả query trùng với chuỗi gốc hoặc ném exception -> không lặp vô hạn, không crash
     class _BrokenOrDupLLM:
         def __init__(self, mode: str):
             self.mode = mode
@@ -291,7 +281,6 @@ def test_resolve_location_with_retry_boundaries_and_fault_resilience():
     )
     assert r_err.kind == "unresolved_point" and len(att_err) == 1
 
-    # 3. Chuỗi rỗng & admin tỉnh ngoài vùng (Quảng Ngãi) không gọi geocode bừa
     geo_seen: list[str] = []
     r_empty, att_empty = resolve_location_with_retry("   ", "place", FakeDB(), lambda q, h: geo_seen.append(q))
     assert r_empty.kind == "unresolved_point" and geo_seen == [] and len(att_empty) == 1
@@ -300,3 +289,93 @@ def test_resolve_location_with_retry_boundaries_and_fault_resilience():
         "Quảng Ngãi", "admin", FakeDB(), lambda q, h: geo_seen.append(q) or {"lat": 1.0, "lng": 2.0}
     )
     assert r_adm.kind == "admin_not_found" and geo_seen == [] and len(att_adm) == 1
+
+
+def test_resolve_admin_without_comma_and_canonical_query_priority():
+    from tools.location_service import resolve_location_with_retry
+
+    db = FakeDB()
+    r1 = resolve_admin("Quận 1 TP.HCM", db)
+    assert r1.kind == "admin" and r1.city_id == 79 and r1.district_id == 760
+    r2 = resolve_admin("Quận 1 Thành phố Hồ Chí Minh", db)
+    assert r2.kind == "admin" and r2.city_id == 79 and r2.district_id == 760
+    r3 = resolve_admin("Cầu Giấy Hà Nội", db)
+    assert r3.kind == "admin" and r3.city_id == 1 and r3.district_id == 5
+    r4 = resolve_admin("Linh Trung Thủ Đức", db)
+    assert r4.kind == "admin" and r4.ward_id == 1001 and r4.district_id == 784
+    assert resolve_admin("Chợ Thủ Đức", db).kind == "admin_not_found"
+    assert resolve_admin("Quảng Ngãi", db).kind == "admin_not_found"
+
+    class _ForbiddenLLM:
+        def with_structured_output(self, *_a, **_kw):
+            raise AssertionError("Không được gọi LLM rewrite khi canonical_query đã thành công")
+
+    seen: list[tuple[str, str | None]] = []
+
+    def _geo_canon(q: str, h: str | None):
+        seen.append((q, h))
+        if q == "Trường Đại học Công nghệ Thông tin ĐHQG TP.HCM":
+            return {"lat": 10.8702, "lng": 106.8018}
+        return None
+
+    r_ok, att_ok = resolve_location_with_retry(
+        "UIT",
+        "place",
+        db,
+        _geo_canon,
+        canonical_query="Trường Đại học Công nghệ Thông tin ĐHQG TP.HCM",
+        llm=_ForbiddenLLM(),
+    )
+    assert r_ok.kind == "point" and r_ok.lat == 10.8702
+    assert len(att_ok) == 1 and att_ok[0]["stage"] == "primary_canonical"
+    assert seen[0][0] == "Trường Đại học Công nghệ Thông tin ĐHQG TP.HCM"
+
+    def _geo_raw_only(q: str, h: str | None):
+        if q == "UIT":
+            return {"lat": 10.8700, "lng": 106.8030}
+        return None
+
+    r_fb, att_fb = resolve_location_with_retry(
+        "UIT",
+        "place",
+        db,
+        _geo_raw_only,
+        canonical_query="Tên Canonical Sai",
+        max_retries=2,
+        llm=_ForbiddenLLM(),
+    )
+    assert r_fb.kind == "point" and r_fb.lat == 10.8700
+    assert att_fb[0]["stage"] == "primary_canonical"
+    assert att_fb[1]["stage"] == "retry_1_raw"
+
+
+def test_resolve_corridor_anchors_parallel_dedup_and_error_skip():
+    from tools.location_service import resolve_corridor_anchors
+
+    mapping = {
+        "Ga Bến Thành, TP.HCM": {"lat": 10.7712, "lng": 106.6980},
+        "Ga Bến Thành Cổng Phụ, TP.HCM": {"lat": 10.7718, "lng": 106.6985},
+        "Ga Thảo Điền, TP.HCM": {"ambiguous": True, "candidates": [{"name": "Ga Thảo Điền", "lat": 10.8007, "lng": 106.7332}]},
+        "Ga Thủ Đức, TP.HCM": {"lat": 10.8460, "lng": 106.7716},
+    }
+
+    def _geo(q: str, hint: str | None):
+        if "Lỗi" in q:
+            raise RuntimeError("timeout")
+        return mapping.get(q)
+
+    anchors = resolve_corridor_anchors(
+        [
+            "Ga Bến Thành, TP.HCM",
+            "Ga Bến Thành Cổng Phụ, TP.HCM",
+            "Ga Lỗi, TP.HCM",
+            "Ga Thảo Điền, TP.HCM",
+            "Ga Không Tồn Tại, TP.HCM",
+            "Ga Thủ Đức, TP.HCM",
+        ],
+        _geo,
+        region_hint="TP.HCM",
+    )
+    assert [a["name"] for a in anchors] == ["Ga Bến Thành", "Ga Thảo Điền", "Ga Thủ Đức"]
+    assert anchors[1]["lat"] == pytest.approx(10.8007)
+    assert anchors[2]["lng"] == pytest.approx(106.7716)

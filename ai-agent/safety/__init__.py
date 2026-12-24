@@ -41,13 +41,11 @@ from safety.guardrails import (
 )
 
 __all__ = [
-    # guardrails
     "MAX_INPUT_CHARS",
     "GuardrailResult",
     "normalize_for_guard",
     "scan_untrusted_text",
     "check_guardrails",
-    # grounding
     "MAX_GROUNDING_RETRIES",
     "PRICE_FILTER_TOLERANCE",
     "AMOUNT_TOLERANCE_VND",
@@ -70,7 +68,6 @@ __all__ = [
     "find_format_violations",
     "verify_answer_grounding",
     "critic_answer_validation",
-    # dod_verifier
     "VerifierType",
     "DoDCondition",
     "DoDSpec",

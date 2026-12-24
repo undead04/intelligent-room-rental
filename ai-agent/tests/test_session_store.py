@@ -32,7 +32,7 @@ def test_ttl_checked_on_access_and_session_restarts_clean():
     a.preferences.max_price = 3e6
     clk.t += 101
     fresh = s.get_or_create_session("a")
-    assert fresh is not a and fresh.preferences.max_price is None            # không "sống lại" với dữ liệu cũ
+    assert fresh is not a and fresh.preferences.max_price is None
     clk.t += 50
     assert s.get_or_create_session("a") is fresh
 
@@ -54,9 +54,9 @@ def test_last_rooms_follow_the_search_not_the_commit():
     ses = s.get_or_create_session("a")
     s.commit_turn(ses, "tìm", "ok", [room(1), room(2)], searched=True)
     assert len(ses.last_rooms) == 2
-    s.commit_turn(ses, "cảm ơn", "ok", [], searched=False)                     # lượt không tìm kiếm: giữ nguyên
+    s.commit_turn(ses, "cảm ơn", "ok", [], searched=False)
     assert len(ses.last_rooms) == 2
-    s.commit_turn(ses, "tìm khu khác", "không có", [], searched=True)          # tìm mới ra 0 phòng: xoá phòng cũ
+    s.commit_turn(ses, "tìm khu khác", "không có", [], searched=True)
     assert ses.last_rooms == []
 
 

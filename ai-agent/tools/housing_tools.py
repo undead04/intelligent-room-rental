@@ -26,9 +26,6 @@ def dump(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False)
 
 
-# =============================================================================
-# Hành chính
-# =============================================================================
 _PATHS = {"city": "/locations/cities", "district": "/locations/districts", "ward": "/locations/wards"}
 
 
@@ -43,9 +40,6 @@ def admin_lookup(level: str, name: str, city_id: Optional[int] = None, district_
     return res["data"] if res.get("ok") and isinstance(res.get("data"), list) else []
 
 
-# =============================================================================
-# Định vị điểm
-# =============================================================================
 def _parse_geocode_payload(data: Any) -> Optional[dict[str, Any]]:
     """Chuẩn hoá response.data từ Backend /geocode (1 điểm hoặc danh sách ambiguous)."""
     if not isinstance(data, dict):
@@ -93,20 +87,20 @@ def geocode_point(query: str, hint: Optional[str] = None) -> Optional[dict[str, 
     return None
 
 
-# =============================================================================
-# Tìm phòng / chi tiết / thống kê giá
-# =============================================================================
 def search_rooms_api(args: dict[str, Any]) -> dict[str, Any]:
     """Hàm lõi: gọi vector-search. args cùng tên với tool. Trả {"ok", "data"|"error", ...}; KHÔNG ném lỗi."""
     lat, lng = args.get("lat"), args.get("lng")
+    anchors = args.get("anchors") if isinstance(args.get("anchors"), list) and args.get("anchors") else None
     raw_q = str(args.get("query") or "").strip()
     query_str = raw_q if raw_q else "phòng trọ"
     body: dict[str, Any] = {"query": query_str, "limit": max(1, min(int(args.get("limit") or DEFAULT_SEARCH_LIMIT), MAX_SEARCH_LIMIT))}
+    if anchors:
+        body["anchors"] = anchors
     if lat is not None:
         body["lat"] = lat
     if lng is not None:
         body["lng"] = lng
-    if lat is None and lng is None:            # có toạ độ thì không gửi ID hành chính (tránh xung đột bán kính)
+    if lat is None and lng is None and not anchors:
         for k in ("city_id", "district_id", "ward_id"):
             if args.get(k) is not None:
                 body[k] = args[k]
@@ -224,7 +218,7 @@ def search_rooms(
 def fetch_listing_detail(listing_id: str) -> dict[str, Any]:
     """Hàm lõi gọi Backend API: Lấy chi tiết phòng theo ID, trả về response dict đầy đủ (ok, data, status, error)."""
     clean = str(listing_id or "").strip()
-    if not _LISTING_ID.match(clean):                        # whitelist: chống Path Traversal sang endpoint khác của backend
+    if not _LISTING_ID.match(clean):
         return {"ok": False, "error": f"Mã tin đăng '{listing_id}' không hợp lệ."}
     res = request("GET", f"/listings/{clean}")
     if res.get("status") == 404:
@@ -244,12 +238,10 @@ def compact_listing_detail(raw_data: dict[str, Any]) -> dict[str, Any]:
 
     compact: dict[str, Any] = {}
 
-    # 1. Nhận diện
     for k in ("id", "title"):
         if raw_data.get(k):
             compact[k] = raw_data[k]
 
-    # 2. Giá phòng (hỗ trợ cả price_vnd từ backend và price/price_million nếu có)
     price_vnd = raw_data.get("price_vnd") or raw_data.get("price")
     if isinstance(price_vnd, (int, float)) and price_vnd > 0:
         compact["price"] = format_vnd_million(price_vnd)
@@ -257,13 +249,11 @@ def compact_listing_detail(raw_data: dict[str, Any]) -> dict[str, Any]:
     elif raw_data.get("price_string"):
         compact["price"] = raw_data["price_string"]
 
-    # 3. Tiền cọc (hỗ trợ deposit VND từ backend và deposit_million)
     deposit_vnd = raw_data.get("deposit")
     if isinstance(deposit_vnd, (int, float)) and deposit_vnd > 0:
         compact["deposit"] = deposit_vnd
         compact["deposit_million"] = round(deposit_vnd / 1_000_000, 2)
 
-    # 4. Diện tích, số phòng & loại phòng (hỗ trợ object room_type từ backend)
     if raw_data.get("area_m2"):
         compact["area_m2"] = raw_data["area_m2"]
     if raw_data.get("bedrooms") is not None:
@@ -275,7 +265,6 @@ def compact_listing_detail(raw_data: dict[str, Any]) -> dict[str, Any]:
     if isinstance(room_type, dict) and room_type.get("name"):
         compact["room_type_name"] = room_type["name"]
 
-    # 5. Địa chỉ (Backend lưu address_raw hoặc lồng trong ward/district/city)
     address = raw_data.get("address_raw")
     if not address:
         ward = raw_data.get("ward") if isinstance(raw_data.get("ward"), dict) else {}
@@ -290,7 +279,6 @@ def compact_listing_detail(raw_data: dict[str, Any]) -> dict[str, Any]:
     if address:
         compact["address"] = address
 
-    # 6. Tiện ích & Quy định (Backend lưu điểm ML trong concept_scores)
     concept_scores = raw_data.get("concept_scores") or {}
     amenities = []
     if isinstance(concept_scores, dict):
@@ -306,12 +294,10 @@ def compact_listing_detail(raw_data: dict[str, Any]) -> dict[str, Any]:
     if amenities:
         compact["amenities"] = amenities
 
-    # 8. Người liên hệ (Backend lồng trong poster)
     poster = raw_data.get("poster")
     if isinstance(poster, dict) and poster.get("name"):
         compact["contact_name"] = poster["name"]
     
-    # 9. Mô tả phòng (cắt bớt nếu quá 1500 ký tự)
     desc = raw_data.get("description")
     if isinstance(desc, str) and desc:
         compact["description"] = desc[:1500] + "... (đã rút gọn)" if len(desc) > 1500 else desc
@@ -397,7 +383,6 @@ def lookup_market_price_stats(
                 "location": loc,
                 "message": "Không lấy được số liệu thống kê giá từ máy chủ lúc này.",
             }
-        # Hỗ trợ cả caller trả dict đầy đủ lẫn chỉ trả price_stats_general
         general = payload.get("price_stats_general") if "price_stats_general" in payload else payload
         if not isinstance(general, dict):
             general = {}
@@ -438,7 +423,6 @@ def lookup_market_price_stats(
             "message": f"Có nhiều địa danh khớp với '{loc}'.",
         }
 
-    # Nếu không phải địa giới hành chính thuần (vd tên trường ĐH / KCN / địa điểm), thử geocode -> lấy thống kê vùng lân cận
     if location_kind != "admin":
         pt_res, _ = resolve_location_with_retry(loc, location_kind, adm_fn, geo_fn, region_hint=effective_hint)
         if pt_res.kind == "ambiguous":
@@ -512,9 +496,6 @@ def fetch_nearby_locations(
     return data if isinstance(data, list) else []
 
 
-# =============================================================================
-# Kỹ năng
-# =============================================================================
 def consult_skill(slug: str, query: Optional[str] = None) -> dict[str, Any]:
     """Hàm lõi: nội dung SKILL.md + references/*.md của skill `slug` (lấy trực tiếp từ RAM cache theo mtime => 0 Disk I/O lặp lại, không Path Traversal)."""
     skill = get_skill(slug)

@@ -73,10 +73,6 @@ def _ok_search_span(query: str = "phòng trọ Thủ Đức") -> dict:
     }
 
 
-# ===========================================================================
-# 1) NHÓM KIỂM THỬ TRACE CÔ LẬP, JSONL, UNTRUNCATED & REDACTION
-# ===========================================================================
-
 def test_trace_events_removed_from_mutable_graph_state():
     """Trace tuyệt đối không được lưu trong HousingAgentState để tránh Agent chỉnh sửa."""
     assert "trace_events" not in HousingAgentState.__annotations__
@@ -131,7 +127,7 @@ def test_trace_store_jsonl_monotonic_versions_case_id_and_untruncated(tmp_path: 
         reset_case_id(tok)
 
     raw_lines = (tmp_path / "run.jsonl").read_text(encoding="utf-8").strip().splitlines()
-    assert len(raw_lines) == 5  # tool_started, tool_finished, model_request, model_response, verifier_decision
+    assert len(raw_lines) == 5
     parsed = [json.loads(line) for line in raw_lines]
 
     seqs = [sp["seq"] for sp in parsed]
@@ -188,10 +184,6 @@ def test_trace_redacts_api_keys_and_pii_and_is_tamper_proof():
         frozen[0]["status"] = "hacked"  # type: ignore[index]
 
 
-# ===========================================================================
-# 2) NHÓM KIỂM THỬ CHỐNG GIAN LẬN (ANTI-TAMPERING) & FULL PASS/FAIL CẶP ĐÔI DoD
-# ===========================================================================
-
 def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
     """Agent không thể sửa DoD/Report; lời tự báo 'Đã đặt thành công' khi 0 phòng vẫn FAIL."""
     spec = derive_dod_spec("new_search", UserPreferenceState(max_price=3_500_000), user_message="Tìm phòng dưới 3.5tr")
@@ -200,7 +192,6 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
     with pytest.raises(Exception):
         spec.conditions[0].threshold = 99_000_000  # type: ignore[misc]
 
-    # Không có phòng nhưng Agent tự báo thành công
     report = verify_dod(
         spec,
         candidate_answer="Tuyệt vời! Đã đặt phòng thành công cho bạn với đầy đủ nội thất.",
@@ -215,7 +206,6 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
     with pytest.raises(Exception):
         report.passed = True  # type: ignore[misc]
 
-    # Xác nhận freeze dict trực tiếp hoạt động
     frozen_dict = deep_freeze({"passed": False})
     assert isinstance(frozen_dict, MappingProxyType)
     with pytest.raises(TypeError):
@@ -237,7 +227,7 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
             {},
             [],
             "Phòng P101 giá 3 triệu/tháng.",
-            [],  # Thiếu span search_rooms
+            [],
             {},
             "cond_search_trace",
         ),
@@ -253,7 +243,7 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
             {},
             [],
             "Bạn nên kiểm tra kỹ hợp đồng thuê trọ.",
-            [],  # Không gọi consult_housing_skill
+            [],
             {},
             "cond_skill_trace",
         ),
@@ -347,7 +337,7 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
             "Phòng P101 giá 3 triệu/tháng, gần điểm mốc.",
             [],
             {},
-            [_room(lat=10.7500, lng=106.6600)],  # > 15 km
+            [_room(lat=10.7500, lng=106.6600)],
             "Phòng P101 giá 3 triệu/tháng, gần điểm mốc.",
             [],
             {},
@@ -412,7 +402,7 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
             [],
             {},
             [_room(price_vnd=3_000_000)],
-            "Phòng P999 giá 1.5 triệu/tháng siêu rẻ.",  # Bịa ID & giá
+            "Phòng P999 giá 1.5 triệu/tháng siêu rẻ.",
             [],
             {},
             "cond_factual_grounding",
@@ -444,7 +434,7 @@ def test_dod_spec_and_report_immutable_and_ignores_fake_agent_success():
             [],
             {},
             [_room(price_vnd=3_000_000)],
-            "Khu vực này rất nhộn nhịp vào buổi tối.",  # Lạc đề, thiếu giá & thú cưng
+            "Khu vực này rất nhộn nhịp vào buổi tối.",
             [],
             {},
             "cond_answer_relevance",
@@ -471,7 +461,6 @@ def test_every_dod_condition_has_pass_and_fail_synthetic_case(
     pref = UserPreferenceState(**pref_kwargs)
     spec = derive_dod_spec(intent, pref, user_message=user_msg, matched_skill=matched_skill)
 
-    # Case ĐẠT
     pass_report = verify_dod(
         spec,
         candidate_answer=ok_answer,
@@ -484,7 +473,6 @@ def test_every_dod_condition_has_pass_and_fail_synthetic_case(
     assert pass_out["passed"] is True, f"[{case_name}] kỳ vọng PASS nhưng lỗi: {pass_out['failures']}"
     assert pass_out["failures"] == []
 
-    # Case SAI
     fail_report = verify_dod(
         spec,
         candidate_answer=bad_answer,
@@ -512,7 +500,6 @@ def test_dod_special_requirements_mapped_to_human_and_missing_concept_marked_unv
     assert cids["cond_special_requirements"].verifier_type == "human"
     assert cids["cond_special_requirements"].unverifiable_reason
 
-    # Phòng không có concept_scores (mock tối giản) -> cond_amenities unverifiable (passed=None) thay vì tự bịa đạt
     report = verify_dod(
         spec,
         candidate_answer="Phòng P101 giá 3 triệu/tháng, cho nuôi thú cưng và yên tĩnh.",
@@ -526,10 +513,6 @@ def test_dod_special_requirements_mapped_to_human_and_missing_concept_marked_unv
     assert "cond_special_requirements" in unv_cids
 
 
-# ===========================================================================
-# 3) NHÓM KIỂM THỬ VALIDATION 3 TẦNG SHORT-CIRCUIT & BOUNDED RETRY
-# ===========================================================================
-
 def test_validation_short_circuits_by_increasing_cost_and_returns_structured_errors():
     """Tầng 1 (hình dạng) lỗi -> dừng ở Tầng 1; Tầng 2 (nghiệp vụ) lỗi -> dừng ở Tầng 2; đủ trường/giá trị/mong đợi."""
     rooms = [
@@ -537,25 +520,22 @@ def test_validation_short_circuits_by_increasing_cost_and_returns_structured_err
         _room("P102", rank=2, price_vnd=5_000_000, area_m2=35.0),
     ]
 
-    # Tầng 1 lỗi (bảng Markdown) dù có kèm mã phòng ảo giác P999 (Tầng 3) -> DỪNG ở schema_format
     bad_t1 = "| Phòng | Giá |\n| --- | --- |\n| Phòng P999 | 1.2 triệu |"
     r1 = verify_answer_grounding(bad_t1, rooms, enforce_room_constraints=True, short_circuit=True)
     assert not r1.is_grounded
     assert r1.failed_tier == "schema_format"
-    assert r1.checked == 0  # Tầng 3 chưa chạy
+    assert r1.checked == 0
     assert r1.validation_errors[0].field == "answer_text.format"
     assert "Trường sai:" in r1.issues[0] and "Nhận được:" in r1.issues[0] and "Mong đợi:" in r1.issues[0]
 
-    # Tầng 1 sạch, Tầng 2 lỗi (ràng buộc phòng + tráo giá Top 1 thành 5 triệu) + Tầng 3 (P999) -> DỪNG ở business_rule
     pref = UserPreferenceState(max_price=4_000_000)
     bad_t2 = "- Top 1 (P101) có giá 5 triệu/tháng rất tốt.\n- Ngoài ra còn phòng P999 giá 1.1 triệu/tháng."
     r2 = verify_answer_grounding(bad_t2, rooms, pref, enforce_room_constraints=True, short_circuit=True)
     assert not r2.is_grounded
     assert r2.failed_tier == "business_rule"
-    assert r2.checked == 0  # Tầng 3 chưa chạy vì dừng ở Tầng 2
+    assert r2.checked == 0
     assert any(e.tier == "business_rule" and e.actual_value for e in r2.validation_errors)
 
-    # Tầng 1 & 2 sạch, Tầng 3 lỗi (đề cập số tiền bịa)
     bad_t3 = "- Phòng P101 (Top 1) có giá 3 triệu/tháng, phụ thu dọn phòng 950k/tháng."
     r3 = verify_answer_grounding(bad_t3, [rooms[0]], UserPreferenceState(max_price=4_000_000), enforce_room_constraints=True, short_circuit=True)
     assert not r3.is_grounded
@@ -620,7 +600,6 @@ def test_verify_node_bounded_retries_and_deterministic_fallback_and_stop_and_rep
     verify_node = make_verify_node(deps)
     rooms = [_room("P101", price_vnd=3_000_000)]
 
-    # Vượt giới hạn tự sửa ở chế độ follow-up -> PHẢI thay thế text ảo giác bằng fallback an toàn (không gửi lời sai)
     out_followup = verify_node({
         "user_message": "Phòng này nuôi mèo được không?",
         "intent": "chitchat",
@@ -636,7 +615,6 @@ def test_verify_node_bounded_retries_and_deterministic_fallback_and_stop_and_rep
     assert "P999" not in out_followup["final_text"]
     assert "P101" in out_followup["final_text"] or "3" in out_followup["final_text"]
 
-    # Trạng thái thực tế 0 phòng + thiếu trace search_rooms + Agent tự báo 'Đã đặt thành công' -> stop_and_report
     out_stop = verify_node({
         "user_message": "Tìm phòng Thủ Đức",
         "intent": "new_search",
@@ -707,7 +685,6 @@ def test_verify_node_uses_last_search_args_max_distance_km_for_adaptive_radius()
     deps = _make_test_deps(trace_store=trace_store)
     verify_node = make_verify_node(deps)
 
-    # Điểm mốc (10.8700, 106.8030) -> phòng cách ~6.1 km (10.9250, 106.8030)
     far_room = RoomItem(
         id="P_FAR",
         title="Phòng cách ~6.1km",
@@ -723,7 +700,6 @@ def test_verify_node_uses_last_search_args_max_distance_km_for_adaptive_radius()
     )
     pref = UserPreferenceState(location_text="UIT", location_kind="place", lat=10.8700, lng=106.8030, max_distance_km=None)
 
-    # 1. Adaptive Radius đã mở lên 7.0 km -> phải PASS cond_max_distance
     res_pass = verify_node({
         "session_id": "s_rad",
         "intent": "new_search",
@@ -737,7 +713,6 @@ def test_verify_node_uses_last_search_args_max_distance_km_for_adaptive_radius()
     assert res_pass["verifier_result"]["passed"] is True, res_pass["verifier_result"]["failures"]
     assert res_pass["verifier_decision"] == "pass"
 
-    # 2. Nếu chỉ tìm ở bán kính 3.0 km mà phòng lại cách ~6.1 km -> phải FAIL cond_max_distance
     res_fail = verify_node({
         "session_id": "s_rad",
         "intent": "new_search",

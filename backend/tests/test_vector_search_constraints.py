@@ -25,13 +25,9 @@ from app.models.location import City, District, Ward
 from app.models.embedding import ListingEmbedding
 from app.repositories.listing_repository import ListingRepository
 from app.services.listing_service import ListingService
-from app.services.geocoder import resolve_location, _lookup_nominatim_cached
+from app.services.geocoder import clear_geocode_cache, resolve_location
 from app.schemas.listing import VectorSearchBody
 
-
-# ==============================================================================
-# HÀM BỔ TRỢ HÌNH HỌC HAVERSINE KIỂM THỬ ĐỘC LẬP (BLACK-BOX RE-IMPLEMENTATION)
-# ==============================================================================
 
 def _calculate_haversine_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Tính khoảng cách hình học Haversine mặt cầu chuẩn độc lập với mã nguồn ứng dụng."""
@@ -45,10 +41,6 @@ def _calculate_haversine_distance_km(lat1: float, lon1: float, lat2: float, lon2
     c = 2.0 * math.asin(math.sqrt(min(1.0, a)))
     return radius_earth_km * c
 
-
-# ==============================================================================
-# FIXTURES CÔ LẬP DỮ LIỆU TEST TRÊN POSTGRESQL THẬT
-# ==============================================================================
 
 @pytest.fixture(scope="module")
 def db_session():
@@ -66,13 +58,10 @@ def setup_constraint_data(db_session):
     center_lat = 10.8700
     center_lng = 106.8031
 
-    # Toạ độ Tin A: Cách tâm 2.85 km theo trục Bắc (vĩ độ) -> Nằm TRONG bán kính 3.0 km
     lat_offset_a = 2.85 / 110.574
     inside_a_lat = center_lat + lat_offset_a
     inside_a_lng = center_lng
 
-    # Toạ độ Tin B: Góc chéo Bounding Box (lat + 2.6km, lng + 2.6km)
-    # Nằm TRONG Bounding Box vuông 3.0km nhưng Haversine thực tế ~3.70 km > 3.0 km -> PHẢI BỊ LOẠI BỎ
     lat_offset_b = 2.6 / 110.574
     lng_offset_b = 2.6 / (111.320 * math.cos(math.radians(center_lat)))
     outside_b_lat = center_lat + lat_offset_b
@@ -91,7 +80,6 @@ def setup_constraint_data(db_session):
         "test_vs_constraint_under_review",
     ]
 
-    # Dọn dẹp dữ liệu cũ nếu sót lại từ lần chạy trước
     db_session.query(ListingEmbedding).filter(ListingEmbedding.listing_id.in_(test_ids)).delete(synchronize_session=False)
     db_session.query(Listing).filter(Listing.id.in_(test_ids)).delete(synchronize_session=False)
     old_wards = db_session.query(Ward).filter(Ward.name == "__TEST_VS_CONSTRAINT_WARD__").all()
@@ -102,7 +90,6 @@ def setup_constraint_data(db_session):
         db_session.delete(d)
     db_session.commit()
 
-    # Lấy city có sẵn (ưu tiên TP.HCM)
     city = db_session.query(City).filter(City.name.ilike("%Hồ Chí Minh%")).first()
     if not city:
         city = db_session.query(City).first()
@@ -123,7 +110,6 @@ def setup_constraint_data(db_session):
 
     now_utc = datetime.now(timezone.utc)
 
-    # 1. Tin ROOM thông thường (room_type_id=1)
     l_room_1 = Listing(
         id="test_vs_constraint_room_1",
         title="Phòng trọ test constraint room 1",
@@ -144,7 +130,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 2. Tin STUDIO thông thường (room_type_id=2)
     l_studio_2 = Listing(
         id="test_vs_constraint_studio_2",
         title="Căn hộ studio test constraint 2",
@@ -165,7 +150,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 3. Tin APARTMENT thông thường (room_type_id=3)
     l_apartment_3 = Listing(
         id="test_vs_constraint_apartment_3",
         title="Chung cư căn hộ test constraint 3",
@@ -186,7 +170,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 4. Tin SLEEPBOX (room_type_id=4)
     l_sleepbox_4 = Listing(
         id="test_vs_constraint_sleepbox_4",
         title="Sleepbox ktx test constraint 4",
@@ -207,7 +190,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 5. Tin có camera = 1.0 (nhưng safe_area = 0.0) -> phải khớp tiện ích safe_area
     l_amenity_camera = Listing(
         id="test_vs_constraint_amenity_camera",
         title="Phòng trọ trang bị camera an ninh 24/7",
@@ -228,7 +210,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 6. Tin có safety_score = 0.85 (nhưng safe_area = 0.0) -> phải khớp tiện ích safe_area
     l_amenity_safety_score = Listing(
         id="test_vs_constraint_amenity_safety_score",
         title="Phòng trọ khu an ninh cao safety score",
@@ -249,7 +230,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 7. Tin có furnishing_code = 1 (nhưng furniture score = 0.0) -> phải khớp tiện ích furniture
     l_amenity_furniture_code = Listing(
         id="test_vs_constraint_amenity_furniture_code",
         title="Phòng trọ đầy đủ nội thất full đồ tiện nghi",
@@ -270,7 +250,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 8. Tin A: Cách tâm 2.85 km (trong đường tròn 3.0 km) -> PHẢI XUẤT HIỆN
     l_inside_a = Listing(
         id="test_vs_constraint_haversine_inside_a",
         title="Phòng trọ nằm cách tâm 2.85 km trong bán kính",
@@ -291,7 +270,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 9. Tin B: Góc chéo BB (Haversine ~3.70 km > 3.0 km) -> TUYỆT ĐỐI BỊ LOẠI BỎ
     l_outside_b = Listing(
         id="test_vs_constraint_haversine_outside_b",
         title="Phòng trọ góc chéo bounding box vượt bán kính 3km",
@@ -312,8 +290,6 @@ def setup_constraint_data(db_session):
         last_checked_at=now_utc,
     )
 
-    # 10. Tin is_active=True nhưng status="under_review" -> Phải bị loại khỏi search & stats
-    # Đặt giá 999999.0 (thấp nhất trong toàn bộ district) để xác minh price_aggregates không bị nhiễm
     l_under_review = Listing(
         id="test_vs_constraint_under_review",
         title="Phòng trọ đang chờ duyệt under review",
@@ -349,7 +325,6 @@ def setup_constraint_data(db_session):
     db_session.add_all(all_listings)
     db_session.commit()
 
-    # Thêm Vector Embedding 768 chiều chuẩn cho tất cả các tin test
     dummy_vec = [0.01] * 768
     all_embeddings = [
         ListingEmbedding(
@@ -376,16 +351,12 @@ def setup_constraint_data(db_session):
         "all_test_ids": test_ids,
     }
 
-    # ==============================================================================
-    # TEARDOWN: CLEANUP TOÀN BỘ DỮ LIỆU TEST SAU KHI KẾT THÚC
-    # ==============================================================================
     db_session.query(ListingEmbedding).filter(ListingEmbedding.listing_id.in_(test_ids)).delete(synchronize_session=False)
     db_session.query(Listing).filter(Listing.id.in_(test_ids)).delete(synchronize_session=False)
     db_session.delete(test_ward)
     db_session.delete(test_dist)
     db_session.commit()
 
-    # Xác minh DB đã sạch 100% qua session độc lập
     verify_session = SessionLocal()
     try:
         rem_count = verify_session.query(Listing).filter(Listing.id.in_(test_ids)).count()
@@ -394,28 +365,20 @@ def setup_constraint_data(db_session):
         verify_session.close()
 
 
-# ==============================================================================
-# NHÓM 1: HAPPY PATH (MULTI-ROOMTYPE & SEMANTIC AMENITIES FILTERING)
-# ==============================================================================
-
 def test_vector_search_body_room_types_normalization():
     """Nhóm 1: VectorSearchBody chuẩn hóa đúng tập đa loại phòng string/int, loại bỏ trùng lặp và alias."""
-    # 1. Nhận mã chuỗi đơn hoặc danh sách
     body0 = VectorSearchBody(query="tìm studio", room_type="studio")
     assert body0.room_type == "STUDIO"
 
     body1 = VectorSearchBody(query="tìm phòng trọ gần đại học", room_type=["ROOM", "STUDIO"])
     assert body1.room_type == ["ROOM", "STUDIO"]
 
-    # 2. Nhận danh sách ID số
     body2 = VectorSearchBody(query="tìm phòng", room_type=[1, 2])
     assert body2.room_type == [1, 2]
 
-    # 3. Chuẩn hóa alias BOARDING_HOUSE thành ROOM
     body3 = VectorSearchBody(query="tìm phòng", room_type=["BOARDING_HOUSE", "APARTMENT"])
     assert body3.room_type == ["ROOM", "APARTMENT"]
 
-    # 4. Loại bỏ phần tử trùng lặp (Deduplication)
     body4 = VectorSearchBody(query="tìm phòng", room_type=["ROOM", "ROOM", "STUDIO", "STUDIO"])
     assert body4.room_type == ["ROOM", "STUDIO"]
 
@@ -427,7 +390,6 @@ def test_repo_vector_search_multi_room_types_filtering(db_session, setup_constra
     center_lng = setup_constraint_data["center_lng"]
     dummy_vec = [0.01] * 768
 
-    # Tìm kiếm cho phép tập ['ROOM', 'STUDIO']
     results = repo.vector_search(
         query_vector=dummy_vec,
         query_text="tìm phòng",
@@ -440,15 +402,12 @@ def test_repo_vector_search_multi_room_types_filtering(db_session, setup_constra
 
     found_ids = [r["listing"].id for r in results]
 
-    # Tin ROOM và STUDIO trong bán kính 1.0km phải xuất hiện
     assert "test_vs_constraint_room_1" in found_ids
     assert "test_vs_constraint_studio_2" in found_ids
 
-    # Tin SLEEPBOX (room_type_id=4) và APARTMENT (room_type_id=3) TUYỆT ĐỐI KHÔNG xuất hiện
     assert "test_vs_constraint_sleepbox_4" not in found_ids
     assert "test_vs_constraint_apartment_3" not in found_ids
 
-    # Thử tập khác: chỉ cho phép [3] (APARTMENT)
     apt_results = repo.vector_search(
         query_vector=dummy_vec,
         query_text="tìm chung cư",
@@ -483,13 +442,10 @@ def test_repo_vector_search_semantic_amenity_safe_area(db_session, setup_constra
     )
     found_ids = [r["listing"].id for r in results]
 
-    # Tin có camera = 1.0 dù safe_area = 0.0 -> PHẢI XUẤT HIỆN
     assert "test_vs_constraint_amenity_camera" in found_ids
 
-    # Tin có safety_score = 0.85 dù safe_area = 0.0 -> PHẢI XUẤT HIỆN
     assert "test_vs_constraint_amenity_safety_score" in found_ids
 
-    # Tin không có an ninh (camera=0, safe_area=0, safety_score=0.5) -> BỊ LOẠI BỎ
     assert "test_vs_constraint_room_1" not in found_ids
 
 
@@ -511,16 +467,10 @@ def test_repo_vector_search_semantic_amenity_furniture(db_session, setup_constra
     )
     found_ids = [r["listing"].id for r in results]
 
-    # Tin có furnishing_code = 1 dù concept_scores furniture = 0.0 -> PHẢI XUẤT HIỆN
     assert "test_vs_constraint_amenity_furniture_code" in found_ids
 
-    # Tin không có nội thất (furnishing_code=0, concept_scores furniture=0.0) -> BỊ LOẠI BỎ
     assert "test_vs_constraint_room_1" not in found_ids
 
-
-# ==============================================================================
-# NHÓM 2: BOUNDARY & EDGE CASES (HAVERSINE VS BOUNDING BOX & VALIDATION)
-# ==============================================================================
 
 def test_haversine_vs_bounding_box_diagonal_corner(db_session, setup_constraint_data):
     """Nhóm 2: Tin B nằm TRONG Bounding Box vuông 3.0km nhưng Haversine thực tế ~3.70 km > 3.0 km.
@@ -534,14 +484,12 @@ def test_haversine_vs_bounding_box_diagonal_corner(db_session, setup_constraint_
     outside_b_lat = setup_constraint_data["outside_b_lat"]
     outside_b_lng = setup_constraint_data["outside_b_lng"]
 
-    # 1. Kiểm chứng độc lập khoảng cách Haversine toán học
     dist_a = _calculate_haversine_distance_km(center_lat, center_lng, inside_a_lat, inside_a_lng)
     dist_b = _calculate_haversine_distance_km(center_lat, center_lng, outside_b_lat, outside_b_lng)
 
     assert dist_a < 3.0, f"Tin A phải nằm trong bán kính 3.0km (thực tế: {dist_a:.3f} km)"
     assert dist_b > 3.0, f"Tin B phải vượt quá bán kính 3.0km (thực tế: {dist_b:.3f} km)"
 
-    # Kiểm chứng Tin B nằm trong Bounding Box vuông 3.0km
     lat_delta_max = 3.0 / 110.574
     lng_delta_max = 3.0 / (111.320 * math.cos(math.radians(center_lat)))
     assert abs(outside_b_lat - center_lat) <= lat_delta_max, "Tin B phải nằm trong vĩ độ Bounding Box"
@@ -550,7 +498,6 @@ def test_haversine_vs_bounding_box_diagonal_corner(db_session, setup_constraint_
     dummy_vec = [0.01] * 768
     test_dist_id = setup_constraint_data["district_id"]
 
-    # 2. Kiểm thử SQL trực tiếp qua ListingRepository.vector_search (cô lập trong district test)
     repo_results = repo.vector_search(
         query_vector=dummy_vec,
         query_text="tìm phòng trọ",
@@ -565,7 +512,6 @@ def test_haversine_vs_bounding_box_diagonal_corner(db_session, setup_constraint_
     assert "test_vs_constraint_haversine_inside_a" in repo_ids, "Tin A (2.85 km) PHẢI xuất hiện trong bán kính 3.0 km"
     assert "test_vs_constraint_haversine_outside_b" not in repo_ids, "Tin B (~3.70 km) TUYỆT ĐỐI PHẢI BỊ LOẠI BỎ bởi Haversine SQL!"
 
-    # 3. Kiểm thử tích hợp qua ListingService.vector_search (kiểm chứng kép với Reranker)
     service = ListingService(db=db_session, repository=repo)
     mock_model = MagicMock()
     mock_model.model_name = "intfloat/multilingual-e5-base"
@@ -585,7 +531,6 @@ def test_haversine_vs_bounding_box_diagonal_corner(db_session, setup_constraint_
     assert "test_vs_constraint_haversine_inside_a" in service_ids, "Tin A PHẢI xuất hiện qua ListingService"
     assert "test_vs_constraint_haversine_outside_b" not in service_ids, "Tin B TUYỆT ĐỐI BỊ LOẠI BỎ qua ListingService"
 
-    # 4. Khi nới rộng bán kính lên 4.0 km (4.0 > 3.70 km) -> Tin B PHẢI xuất hiện
     service_results_4km = service.vector_search(
         query="tìm phòng trọ",
         model_embedding=mock_model,
@@ -601,32 +546,26 @@ def test_haversine_vs_bounding_box_diagonal_corner(db_session, setup_constraint_
 
 def test_vector_search_body_boundary_validation_rejections():
     """Nhóm 2: Kiểm thử validation biên trên VectorSearchBody từ chối các tham số sai lệch."""
-    # 1. Từ chối loại phòng không xác định
     with pytest.raises(ValidationError) as exc1:
         VectorSearchBody(query="tìm phòng", room_type=["UNKNOWN_ROOM_TYPE"])
     assert "room_type" in str(exc1.value)
 
-    # 2. Từ chối giá trị boolean lọt vào room_type (vd: [True])
     with pytest.raises(ValidationError) as exc2:
         VectorSearchBody(query="tìm phòng", room_type=[True])
     assert "room_type" in str(exc2.value)
 
-    # 3. Từ chối ID ngoài khoảng 1..5
     with pytest.raises(ValidationError) as exc3:
         VectorSearchBody(query="tìm phòng", room_type=[99])
     assert "room_type" in str(exc3.value)
 
-    # 4. Từ chối min_price > max_price
     with pytest.raises(ValidationError) as exc4:
         VectorSearchBody(query="tìm phòng", min_price=5000000.0, max_price=3000000.0)
     assert "min_price không được lớn hơn max_price" in str(exc4.value)
 
-    # 5. Từ chối min_area > max_area
     with pytest.raises(ValidationError) as exc5:
         VectorSearchBody(query="tìm phòng", min_area=40.0, max_area=20.0)
     assert "min_area không được lớn hơn max_area" in str(exc5.value)
 
-    # 6. Từ chối query rỗng hoặc toàn khoảng trắng
     with pytest.raises(ValidationError) as exc6:
         VectorSearchBody(query="   ")
     assert "query" in str(exc6.value)
@@ -635,10 +574,6 @@ def test_vector_search_body_boundary_validation_rejections():
         VectorSearchBody(query="")
     assert "query" in str(exc7.value)
 
-
-# ==============================================================================
-# NHÓM 3: STATE MUTATION & ISOLATION (STATUS FILTERING & GEOCODER IMMUTABILITY)
-# ==============================================================================
 
 def test_status_under_review_isolated_from_public_views(db_session, setup_constraint_data):
     """Nhóm 3: Tin is_active=True nhưng status='under_review' bị loại khỏi search, vector_search, price_aggregates
@@ -650,7 +585,6 @@ def test_status_under_review_isolated_from_public_views(db_session, setup_constr
     center_lng = setup_constraint_data["center_lng"]
     under_review_id = "test_vs_constraint_under_review"
 
-    # 1. Bị loại khỏi ListingRepository.search()
     search_results = repo.search(
         search="under review",
         city_id=setup_constraint_data["city_id"],
@@ -669,7 +603,6 @@ def test_status_under_review_isolated_from_public_views(db_session, setup_constr
     search_ids = [l.id for l in search_results]
     assert under_review_id not in search_ids, "Tin status='under_review' không được xuất hiện trong Search công khai"
 
-    # 2. Bị loại khỏi ListingRepository.vector_search()
     dummy_vec = [0.01] * 768
     vs_results = repo.vector_search(
         query_vector=dummy_vec,
@@ -682,16 +615,11 @@ def test_status_under_review_isolated_from_public_views(db_session, setup_constr
     vs_ids = [r["listing"].id for r in vs_results]
     assert under_review_id not in vs_ids, "Tin status='under_review' không được xuất hiện trong Vector Search"
 
-    # 3. Bị loại khỏi ListingRepository.price_aggregates()
     count_val, avg_val, min_val, max_val = repo.price_aggregates([Listing.district_id == dist_id])
-    # Tổng cộng có 10 tin trong district test, trong đó đúng 9 tin active và 1 tin under_review
     assert count_val == 9, f"Kỳ vọng 9 tin active, nhưng nhận {count_val} (tin under_review chưa bị loại bỏ)"
-    # Tin under_review có giá 999999.0 (thấp nhất). Nếu bị lọt vào stats, min_val sẽ là 999999.0
-    # Tin active có giá rẻ nhất là sleepbox_4 (1500000.0)
     assert min_val == 1500000.0, f"min_price kỳ vọng 1.5tr từ sleepbox active, nhận {min_val}"
     assert min_val > 999999.0, "Tin under_review (999.999đ) không được tham gia thống kê giá"
 
-    # 4. get_by_id() vẫn đọc được nguyên vẹn đối tượng
     direct_listing = repo.get_by_id(under_review_id)
     assert direct_listing is not None, "get_by_id phải đọc được tin đăng bất kể trạng thái"
     assert direct_listing.id == under_review_id
@@ -706,9 +634,9 @@ def test_geocoder_cache_returns_safe_copy_no_pollution(monkeypatch: pytest.Monke
     """
     from app.core.config import settings
 
+    monkeypatch.setattr(settings, "GOOGLE_PLACES_API_KEY", None)
     monkeypatch.setattr(settings, "GEOAPIFY_API_KEY", "test-geoapify-key")
-    # Xoá cache trước khi test
-    _lookup_nominatim_cached.cache_clear()
+    clear_geocode_cache()
 
     mock_geoapify_data = {
         "results": [
@@ -728,31 +656,23 @@ def test_geocoder_cache_returns_safe_copy_no_pollution(monkeypatch: pytest.Monke
     with patch("app.services.geocoder._session.get", return_value=mock_resp) as mock_get:
         test_query = "Đại học Bách Khoa TP.HCM"
 
-        # Lần gọi 1
         res1 = resolve_location(test_query)
         assert res1 is not None
         assert res1.lat == 10.7725
         assert res1.lon == 106.6578
         assert mock_get.call_count == 1
 
-        # Caller cố tình đột biến dữ liệu (Mutate model attributes & model_dump dict)
         res1.lat = 999.0
         res1.lon = -999.0
         dumped_dict = res1.model_dump()
         dumped_dict["lat"] = 888.8
 
-        # Lần gọi 2: Phải trúng cache lru_cache và trả bản copy mới, không bị nhiễm bẩn giá trị 999.0
         res2 = resolve_location(test_query)
         assert res2 is not None
         assert res2.lat == 10.7725, f"Cache bị nhiễm bẩn: mong đợi 10.7725 nhưng nhận {res2.lat}"
         assert res2.lon == 106.6578
-        # Xác minh mock_get không bị gọi thêm lần nữa (lru_cache hoạt động)
         assert mock_get.call_count == 1
 
-
-# ==============================================================================
-# NHÓM 4: PERSISTENCE & LIVE FASTAPI SERVER CHECK
-# ==============================================================================
 
 def test_persistence_consistency_across_isolated_session(setup_constraint_data):
     """Nhóm 4: Dữ liệu sau commit được nạp lại chính xác từ một SessionLocal() mới hoàn toàn độc lập."""
@@ -808,12 +728,10 @@ def test_live_server_vector_search_endpoint_haversine_and_room_types(setup_const
             room_type_obj = listing_data.get("room_type")
             room_type_code = room_type_obj.get("code") if room_type_obj else None
 
-            # 1. Xác minh 100% loại phòng thuộc ROOM hoặc STUDIO (ID: 1 hoặc 2)
             assert room_type_id in (1, 2) or room_type_code in ("ROOM", "STUDIO"), (
                 f"Lọt loại phòng ngoài danh mục cho phép: ID={room_type_id}, code={room_type_code}"
             )
 
-            # 2. Xác minh 100% toạ độ tuân thủ bán kính tròn Haversine <= 2.0 km
             l_lat = listing_data.get("lat")
             l_lng = listing_data.get("lng")
             if l_lat is not None and l_lng is not None:
@@ -822,7 +740,6 @@ def test_live_server_vector_search_endpoint_haversine_and_room_types(setup_const
                     f"Phòng {listing_data.get('id')} vượt quá bán kính tròn 2.0 km (thực tế: {calc_dist:.3f} km)"
                 )
 
-        # 3. Xác minh lỗi validation khi truyền room_type không hợp lệ nhận đúng 422 VALIDATION_ERROR (không bị lỗi 500 serialization)
         invalid_payload = {
             "query": "phòng trọ",
             "room_type": ["INVALID_TYPE"],
@@ -855,7 +772,6 @@ def test_bedrooms_bathrooms_filters_and_api_endpoints():
     """Kiểm thử end-to-end lọc min_bedrooms / min_bathrooms từ schema, repository tới REST & Vector Search API."""
     from app.schemas.listing import ListingFilterParams
 
-    # 1. Schema validation: min_bedrooms/min_bathrooms >= 1
     with pytest.raises(ValidationError):
         ListingFilterParams(min_bedrooms=0)
     with pytest.raises(ValidationError):
@@ -867,7 +783,6 @@ def test_bedrooms_bathrooms_filters_and_api_endpoints():
     unit_vec = [1.0 / math.sqrt(768)] * 768
     test_ids = ["test_bed_1pn", "test_bed_3pn", "test_bed_null"]
 
-    # Pre-clean phòng trường hợp dữ liệu test cũ còn sót
     local_session.query(ListingEmbedding).filter(ListingEmbedding.listing_id.in_(test_ids)).delete(synchronize_session=False)
     local_session.query(Listing).filter(Listing.id.in_(test_ids)).delete(synchronize_session=False)
     local_session.commit()
@@ -936,7 +851,6 @@ def test_bedrooms_bathrooms_filters_and_api_endpoints():
             )
         local_session.commit()
 
-        # 2. Repository filter tests (SQL + Vector Search)
         repo = ListingRepository(local_session)
         found_2pn = repo.search(
             search=None, city_id=city.id, district_id=dist.id, ward_id=ward.id,
@@ -957,7 +871,6 @@ def test_bedrooms_bathrooms_filters_and_api_endpoints():
         )
         assert [item["listing"].id for item in vec_res] == ["test_bed_3pn"]
 
-        # 3. REST & Vector Search Live TestClient verification
         with TestClient(app) as client:
             res_list = client.get(f"/api/v1/listings/?district_id={dist.id}&min_bedrooms=2")
             assert res_list.status_code == 200
@@ -1143,7 +1056,6 @@ def test_unaccent_sparse_fts_and_rrf_ranking(db_session):
         local_session.commit()
 
         repo = ListingRepository(local_session)
-        # 1) Truy vấn không dấu hoàn toàn không trùng từ chung với bài miss
         res_clean = repo.vector_search(
             query_vector=unit_vec,
             query_text="thu duc dhqg may lanh",
@@ -1157,7 +1069,6 @@ def test_unaccent_sparse_fts_and_rrf_ranking(db_session):
         assert res_clean[0]["similarity_score"] > res_clean[1]["similarity_score"]
         assert res_clean[0]["rrf_score"] > res_clean[1]["rrf_score"]
 
-        # 2) Truy vấn có thêm từ chung ('phong tro') vẫn phải xếp hit lên #1 nhờ sparse_score cao hơn
         res = repo.vector_search(
             query_vector=unit_vec,
             query_text="phong tro thu duc gan dhqg co may lanh",
@@ -1206,9 +1117,8 @@ def test_multisource_pool_preserves_geo_and_price_gems_past_text_cutoff(db_sessi
         high_vec = [0.0] * 768
         high_vec[0] = 1.0
         low_vec = [0.0] * 768
-        low_vec[1] = 1.0  # orthogonal -> cosine_distance = 1.0
+        low_vec[1] = 1.0
 
-        # 160 tin nhiễu: khớp embedding 100% + khớp từ khóa, nhưng xa ~4.2km và chất lượng/giá kém
         far_lat = center_lat + (4.2 / 110.574)
         for i in range(n_noise):
             lid = f"test_pool_noise_{i}"
@@ -1241,7 +1151,6 @@ def test_multisource_pool_preserves_geo_and_price_gems_past_text_cutoff(db_sessi
                 )
             )
 
-        # Tin Geo+Price Gem: vector trực giao (xếp cuối về dense, 0 sparse), nhưng cách 100m, giá hời + an ninh + tiện nghi cao
         near_lat = center_lat + (0.1 / 110.574)
         local_session.add(
             Listing(
@@ -1272,7 +1181,6 @@ def test_multisource_pool_preserves_geo_and_price_gems_past_text_cutoff(db_sessi
             )
         )
 
-        # Tin Price Gem: vector trực giao, cách 1.2km, price_score=0.99
         mid_lat = center_lat + (1.2 / 110.574)
         local_session.add(
             Listing(

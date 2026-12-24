@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-# Vị trí: ai-agent/core/paths.py -> parent là core/, parent.parent là ai-agent/
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = PROJECT_ROOT / ".env"
 DATA_DIR = PROJECT_ROOT / "data"

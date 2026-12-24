@@ -7,6 +7,8 @@ from typing import Any, Optional
 from core.config import (
     BROAD_AREA_ADAPTIVE_RADII_KM,
     BROAD_AREA_RADIUS_KM,
+    CORRIDOR_ADAPTIVE_RADII_KM,
+    CORRIDOR_RADIUS_KM,
     DEFAULT_ADAPTIVE_RADII_KM,
     DEFAULT_RADIUS_KM,
     DEFAULT_SEARCH_LIMIT,
@@ -14,7 +16,7 @@ from core.config import (
     MAX_PAGED_ROOMS,
 )
 from domain.enums import amenity_label
-from domain.schemas import RoomItem, UserPreferenceState
+from domain.schemas import AnchorPoint, RoomItem, UserPreferenceState
 from graph.deps import Deps
 from graph.replies import reply_when_no_rooms
 from graph.tracing import emit_trace, resolve_trace_target, tool_event
@@ -25,6 +27,7 @@ from safety.guardrails import scan_untrusted_text
 from tools.location_service import (
     infer_region_from_location_text,
     infer_region_from_preference,
+    resolve_corridor_anchors,
     resolve_location_with_retry,
 )
 from utils.text import norm_key
@@ -71,7 +74,6 @@ def _infer_session_region_hint(
     cur_loc = norm_key(pref.location_text or "")
     if any(c in cur_loc for c in _MAJOR_CITY_KEYS):
         return None
-    # Khi user bắt đầu lượt tìm mới (new_search) với địa danh mới, không ép region_hint của lượt cũ
     if intent == "new_search":
         return None
 
@@ -169,10 +171,42 @@ def make_retrieval_node(deps: Deps):
         vague = state.get("vague_location_info") or {}
         status, candidates = "ok", []
 
-        # 1) định vị (ghi state_before/state_after vì tool tác động tọa độ/ID hành chính vào preferences)
-        if pref.location_text and not pref.has_point and not pref.has_admin:
+        corridor_stops = [str(s).strip() for s in (state.get("corridor_stops") or []) if s and str(s).strip()]
+        if corridor_stops and not pref.has_point:
             region_hint = _infer_session_region_hint(pref, session, vague, intent=state.get("intent"))
+            resolved_anchors = tool_event(
+                trace,
+                "resolve_corridor_anchors",
+                {"stops": corridor_stops, "region_hint": region_hint},
+                lambda: resolve_corridor_anchors(corridor_stops, deps.geocode, region_hint),
+                lambda items: {"resolved_count": len(items), "names": [x.get("name") for x in items]},
+                node="retrieval_node",
+            )
+            if len(resolved_anchors) >= 2:
+                pref.set_location(
+                    pref.location_text,
+                    kind="place",
+                    anchors=[AnchorPoint(**a) for a in resolved_anchors],
+                )
+                weights = compute_normalized_weights(pref, multipliers)
+            elif len(resolved_anchors) == 1:
+                only = resolved_anchors[0]
+                pref.set_location(
+                    pref.location_text or only["name"],
+                    kind="place",
+                    lat=only["lat"],
+                    lng=only["lng"],
+                )
+                weights = compute_normalized_weights(pref, multipliers)
+            else:
+                status = "ambiguous"
+                candidates = [{"name": s, "kind": "place"} for s in corridor_stops[:5]]
+        elif pref.location_text and not pref.has_point and not pref.has_admin:
+            region_hint = _infer_session_region_hint(pref, session, vague, intent=state.get("intent"))
+            canonical_q = (state.get("location_canonical_query") or "").strip() or None
             args = {"query": pref.location_text, "kind": pref.location_kind, "region_hint": region_hint}
+            if canonical_q:
+                args["canonical_query"] = canonical_q
 
             def _loc_state() -> dict[str, Any]:
                 return {
@@ -195,6 +229,7 @@ def make_retrieval_node(deps: Deps):
                     deps.admin_lookup,
                     deps.geocode,
                     region_hint,
+                    canonical_query=canonical_q,
                     llm=deps.get_llm(temperature=LLM_NLU_TEMPERATURE) if callable(getattr(deps, "get_llm", None)) else None,
                 )
                 if r.kind == "admin":
@@ -235,9 +270,8 @@ def make_retrieval_node(deps: Deps):
             elif res.kind == "ambiguous":
                 status, candidates = "ambiguous", res.candidates
             elif res.kind == "unresolved_point":
-                status = "location_not_found"   # Fail-Fast: không tìm mò khi chưa định vị được điểm
+                status = "location_not_found"
 
-        # 2) chuẩn bị tham số tìm phòng
         rooms: list[RoomItem] = []
         search_error: Optional[str] = None
         search_args: dict[str, Any] = {}
@@ -257,7 +291,13 @@ def make_retrieval_node(deps: Deps):
                 )
                 if data.get("ok"):
                     cur_rooms = [
-                        RoomItem.from_backend_result(raw, rank=i, target_lat=pref.lat, target_lng=pref.lng)
+                        RoomItem.from_backend_result(
+                            raw,
+                            rank=i,
+                            target_lat=pref.lat,
+                            target_lng=pref.lng,
+                            target_anchors=pref.anchors or None,
+                        )
                         for i, raw in enumerate(data.get("data") or [], 1)
                     ]
                 else:
@@ -265,7 +305,6 @@ def make_retrieval_node(deps: Deps):
             except Exception as e:
                 cur_err = str(e)
 
-            # Lọc tin đăng chứa mã độc/injection
             safe = []
             for r in cur_rooms:
                 flags = scan_untrusted_text(r.title)
@@ -275,7 +314,6 @@ def make_retrieval_node(deps: Deps):
                 else:
                     safe.append(r)
 
-            # Kiểm ràng buộc cứng + ngữ cảnh thị trường
             cur_ctx = verify_context_grounding(
                 safe,
                 pref,
@@ -286,8 +324,12 @@ def make_retrieval_node(deps: Deps):
             return safe, cur_err, cur_ctx
 
         if status == "ok":
+            is_corridor = bool(pref.anchors)
             is_broad = _is_broad_area_location(pref.location_text)
-            base_radius = pref.max_distance_km or (BROAD_AREA_RADIUS_KM if is_broad else DEFAULT_RADIUS_KM)
+            if is_corridor:
+                base_radius = pref.max_distance_km or CORRIDOR_RADIUS_KM
+            else:
+                base_radius = pref.max_distance_km or (BROAD_AREA_RADIUS_KM if is_broad else DEFAULT_RADIUS_KM)
             search_args = {
                 "query": build_query(
                     pref,
@@ -308,6 +350,8 @@ def make_retrieval_node(deps: Deps):
                 "include_amenity_overall": float(multipliers.get("amenity", 1.0)) > 1.0,
                 "limit": MAX_PAGED_ROOMS,
             }
+            if is_corridor:
+                search_args["anchors"] = [a.model_dump() for a in pref.anchors]
             for key in ("city_id", "district_id", "ward_id", "min_bedrooms"):
                 if getattr(pref, key) is not None:
                     search_args[key] = getattr(pref, key)
@@ -320,12 +364,15 @@ def make_retrieval_node(deps: Deps):
             if pref.excluded_room_types:
                 search_args["excluded_room_types"] = [r.value for r in pref.excluded_room_types]
 
-            # Pha 1: Tìm kiếm với bán kính cơ sở
             rooms, search_error, ctx = _execute_search_and_ground(search_args)
 
-            # Pha 2: Bán kính thích ứng (Adaptive Radius) khi có tọa độ và user không cố định bán kính
             if not search_error and pref.has_point and pref.max_distance_km is None:
-                adaptive_steps = BROAD_AREA_ADAPTIVE_RADII_KM if _is_broad_area_location(pref.location_text) else DEFAULT_ADAPTIVE_RADII_KM
+                if pref.anchors:
+                    adaptive_steps = CORRIDOR_ADAPTIVE_RADII_KM
+                elif _is_broad_area_location(pref.location_text):
+                    adaptive_steps = BROAD_AREA_ADAPTIVE_RADII_KM
+                else:
+                    adaptive_steps = DEFAULT_ADAPTIVE_RADII_KM
                 for next_radius in adaptive_steps:
                     if len(ctx.valid_rooms) >= 3:
                         break
@@ -346,7 +393,6 @@ def make_retrieval_node(deps: Deps):
 
         state_pref = pref.model_copy(deep=True)
         if status in ("admin_not_found", "location_not_found"):
-            # Không giữ location_text lỗi đọng sang lượt sau nhưng giữ nguyên giá/diện tích/loại phòng/tiện ích
             clean_pref = pref.model_copy(deep=True)
             clean_pref.clear_location()
             session.preferences = clean_pref
@@ -395,7 +441,6 @@ def make_retrieval_node(deps: Deps):
                 "final_text": err_text,
             }
 
-        # 4) kết luận sau tìm kiếm và phân tích thị trường
         dropped_summary: list[str] = []
         paged_rooms: list[RoomItem] = []
         if status == "ok" and ctx:

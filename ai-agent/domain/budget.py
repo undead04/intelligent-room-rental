@@ -21,11 +21,10 @@ from typing import Any, Callable, Iterable, Optional
 
 from domain.enums import RoomType
 
-MIN_SAMPLE = 20                # ít hơn ngần này tin đăng thì không tin giá sàn
-DORM_THRESHOLD = 2_000_000.0   # ngân sách <= mức này thì gợi ý ký túc xá/sleepbox
-ROUND_STEP = 50_000.0          # làm tròn LÊN để số tiền đề xuất gọn (3.45 chứ không phải 3.4501 triệu)
+MIN_SAMPLE = 20
+DORM_THRESHOLD = 2_000_000.0
+ROUND_STEP = 50_000.0
 
-# Mặc định thành phố là LỰA CHỌN CÓ CHỦ ĐÍCH của vận hành (vd HOMIGO_DEFAULT_CITY_ID=79), không phải thói quen ngầm.
 _env_city = os.environ.get("HOMIGO_DEFAULT_CITY_ID", "").strip()
 DEFAULT_CITY_ID: Optional[int] = int(_env_city) if _env_city.isdigit() else None
 
@@ -34,7 +33,6 @@ def round_up_step(v: float, step: float = ROUND_STEP) -> float:
     return float(math.ceil(v / step) * step)
 
 
-# ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class MarketStats:
     min_price: float
@@ -99,9 +97,6 @@ def propose_budget(
                           suggest_dormitory=dorm, market=market, area_name=area_name)
 
 
-# ---------------------------------------------------------------------------
-# Cache TTL (thread-safe; cache cả kết quả "không có" để backend sập không bị gọi lại mỗi lượt)
-# ---------------------------------------------------------------------------
 class TTLCache:
     def __init__(self, ttl: float = 600.0, miss_ttl: float = 60.0, maxsize: int = 500, clock: Callable[[], float] = time.monotonic):
         self.ttl, self.miss_ttl, self.maxsize, self._clock = ttl, miss_ttl, maxsize, clock

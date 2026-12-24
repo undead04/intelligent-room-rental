@@ -14,10 +14,6 @@ from safety.grounding import PRICE_FILTER_TOLERANCE, check_hard_constraints, ver
 from tests.e2e_helpers import GOOD_ADVICE, FakeLLM, Harness, nlu, raw_room
 
 
-# ============================================================================
-# 1. HAPPY PATH: BÁN KÍNH CƠ SỞ MẶC ĐỊNH 2.5KM KHI CÓ POINT
-# ============================================================================
-
 def test_default_base_radius_is_2_5km_for_point():
     """Test 1 (Happy Path):
     Khi người dùng tìm kiếm theo điểm mốc (point) mà không nói rõ bán kính,
@@ -32,7 +28,6 @@ def test_default_base_radius_is_2_5km_for_point():
     r = h.turn("tìm phòng quanh Đại học Bách Khoa")
 
     assert len(h.search_calls) == 1
-    # Bán kính gửi tới Backend trong Phase 1 phải chính xác là 3.0km
     assert h.search_calls[0]["max_distance_km"] == 3.0
     assert len(r.rooms) == 3
 
@@ -55,10 +50,6 @@ def test_admin_location_has_no_distance_radius():
     assert h.search_calls[0]["district_id"] == 761
 
 
-# ============================================================================
-# 2. STRICT CONSTRAINT: TÔN TRỌNG BÁN KÍNH NGƯỜI DÙNG CHỈ ĐỊNH (CA G2_03)
-# ============================================================================
-
 def test_user_specified_radius_strictly_respected_without_expansion():
     """Test 2 (Case G2_03 verification):
     Khi người dùng chỉ định rõ bán kính tìm kiếm (ví dụ max_distance_km = 2.0 quanh điểm mốc),
@@ -67,7 +58,6 @@ def test_user_specified_radius_strictly_respected_without_expansion():
     tự ý mở rộng bán kính lên 3.5km hay 5.0km.
     """
     def single_room_backend(args):
-        # Trả về 1 phòng duy nhất
         return [raw_room(1, price=2_500_000, area=20.0)]
 
     llm = FakeLLM().on(
@@ -78,19 +68,13 @@ def test_user_specified_radius_strictly_respected_without_expansion():
     h = Harness(llm, rooms=single_room_backend)
     r = h.turn("tìm phòng quanh Bách Khoa CS1 trong bán kính 2km")
 
-    # Chỉ được gọi Backend đúng 1 lần với max_distance_km = 2.0
     assert len(h.search_calls) == 1
     assert h.search_calls[0]["max_distance_km"] == 2.0
     assert len(r.rooms) == 1
 
-    # Không có bất kỳ trace event adaptive_radius_expansion nào
     expansion_events = [e for e in r.trace_events if e.get("type") == "adaptive_radius_expansion"]
     assert len(expansion_events) == 0
 
-
-# ============================================================================
-# 3. TWO-PHASE ADAPTIVE RADIUS EXPANSION (3.0KM -> 5.0KM -> 7.0KM)
-# ============================================================================
 
 def test_two_phase_expansion_stops_at_3_5km():
     """Test 3a (Thuật toán 2 pha - Dừng ở 5.0km):
@@ -126,7 +110,6 @@ def test_two_phase_expansion_stops_at_3_5km():
     assert h.search_calls[1]["max_distance_km"] == 5.0
     assert len(r.rooms) == 3
 
-    # Kiểm tra event trace
     adaptive_events = [e for e in r.trace_events if e.get("type") == "adaptive_radius_expansion"]
     assert len(adaptive_events) == 1
     assert adaptive_events[0]["from_radius"] == 3.0
@@ -181,24 +164,20 @@ def test_two_phase_expansion_continues_to_5_0km():
     assert adaptive_events[1]["to_radius"] == 7.0
 
 
-# ============================================================================
-# 4. NEGATIVE & HARD CONSTRAINTS (PRICE CEILING & MARKET GAP)
-# ============================================================================
-
 def test_hard_constraint_price_filter_drops_overpriced_rooms():
     """Test 4a (Negative / Hard Constraint - Giá trần max_price):
     Bất kỳ phòng nào có giá vượt quá pref.max_price (kèm sai số cho phép 2% tolerance)
     đều phải bị Context Grounding loại bỏ hoàn toàn, không lọt vào danh sách kết quả.
     """
     pref = UserPreferenceState(max_price=3_000_000)
-    tolerance_ceiling = 3_000_000 * (1 + PRICE_FILTER_TOLERANCE)  # 3.060.000đ
+    tolerance_ceiling = 3_000_000 * (1 + PRICE_FILTER_TOLERANCE)
 
     rooms = [
         RoomItem(id="r1", title="Phòng 1", price="2.5 triệu", priceNum=2_500_000),
         RoomItem(id="r2", title="Phòng 2", price="3.0 triệu", priceNum=3_000_000),
-        RoomItem(id="r3", title="Phòng 3", price="3.05 triệu", priceNum=3_050_000),  # Dưới 3.06tr -> Hợp lệ
-        RoomItem(id="r4", title="Phòng 4", price="3.1 triệu", priceNum=3_100_000),   # Vượt 3.06tr -> Loại
-        RoomItem(id="r5", title="Phòng 5", price="4.5 triệu", priceNum=4_500_000),   # Vượt xa -> Loại
+        RoomItem(id="r3", title="Phòng 3", price="3.05 triệu", priceNum=3_050_000),
+        RoomItem(id="r4", title="Phòng 4", price="3.1 triệu", priceNum=3_100_000),
+        RoomItem(id="r5", title="Phòng 5", price="4.5 triệu", priceNum=4_500_000),
     ]
 
     valid, dropped = check_hard_constraints(rooms, pref)
@@ -214,12 +193,11 @@ def test_hard_constraint_price_filter_drops_overpriced_rooms():
     assert "vượt ngân sách" in dropped_dict["r4"]
     assert "vượt ngân sách" in dropped_dict["r5"]
 
-    # Kiểm tra End-to-end với Harness
     def backend_overpriced(args):
         return [
             raw_room(1, price=2_800_000),
-            raw_room(2, price=3_500_000),  # Vượt ngân sách
-            raw_room(3, price=4_200_000),  # Vượt ngân sách
+            raw_room(2, price=3_500_000),
+            raw_room(3, price=4_200_000),
         ]
 
     llm = FakeLLM().on(
@@ -230,7 +208,6 @@ def test_hard_constraint_price_filter_drops_overpriced_rooms():
     h = Harness(llm, rooms=backend_overpriced)
     r = h.turn("tìm phòng dưới 3 triệu ở UIT")
 
-    # Chỉ còn đúng 1 phòng hợp lệ
     assert len(r.rooms) == 1
     assert r.rooms[0].priceNum <= tolerance_ceiling
 
@@ -240,15 +217,12 @@ def test_no_market_gap_leaves_market_gap_false():
     Khi không có khoảng cách thị trường (ngân sách người dùng đáp ứng hoặc không có số liệu thị trường),
     is_market_gap BẮT BUỘC phải là False (tuyệt đối không tự nới giá ngầm +15%).
     """
-    # 1. Kiểm tra unit logic propose_budget:
-    # Ngân sách 3.0tr, giá sàn thị trường 2.8tr -> ngân sách >= giá sàn -> Không có khoảng trống (is_market_gap = False)
     market = MarketStats(min_price=2_800_000, avg_price=3_500_000, total_listings=40)
     proposal = propose_budget(user_max=3_000_000, market=market)
 
     assert proposal is not None
     assert proposal.is_market_gap is False
 
-    # 2. Kiểm tra verify_context_grounding khi không có phòng và is_market_gap = False
     fake_market_fetcher = lambda **kw: {
         "minimum_price_vnd": 2_800_000,
         "average_price_vnd": 3_500_000,
@@ -261,7 +235,6 @@ def test_no_market_gap_leaves_market_gap_false():
     assert res.market_context is not None
     assert res.market_context.is_market_gap is False
 
-    # 3. Kiểm tra End-to-end với Harness khi kết quả rỗng
     llm = FakeLLM().on(
         "TurnAnalysis",
         nlu(location_text="UIT", location_kind="place", max_price=3_000_000),
@@ -274,10 +247,6 @@ def test_no_market_gap_leaves_market_gap_false():
     assert r.grounding_report is not None and not r.grounding_report.context_grounded
 
 
-# ============================================================================
-# 5. CORNER CASES: EXPANSION INTERACTION WITH HARD CONSTRAINTS
-# ============================================================================
-
 def test_adaptive_expansion_accounts_for_hard_constraint_filtering():
     """Corner Case:
     Tại Phase 1 (3.0km), Backend trả về 3 phòng, nhưng có 2 phòng bị loại do vượt giá trần (max_price),
@@ -287,14 +256,12 @@ def test_adaptive_expansion_accounts_for_hard_constraint_filtering():
     def dynamic_rooms(args):
         rad = args.get("max_distance_km")
         if rad == 3.0:
-            # 3 phòng nhưng 2 phòng vượt 3 triệu -> chỉ 1 valid room
             return [
                 raw_room(1, price=2_800_000),
                 raw_room(2, price=3_800_000),
                 raw_room(3, price=4_000_000),
             ]
         elif rad == 5.0:
-            # Mở rộng ra 5.0km tìm được thêm 2 phòng giá tốt
             return [
                 raw_room(1, price=2_800_000),
                 raw_room(4, price=2_900_000),
@@ -310,7 +277,6 @@ def test_adaptive_expansion_accounts_for_hard_constraint_filtering():
     h = Harness(llm, rooms=dynamic_rooms)
     r = h.turn("tìm phòng dưới 3 triệu gần UIT")
 
-    # Do Phase 1 chỉ có 1 phòng hợp lệ sau lọc cứng, hệ thống phải mở rộng sang 5.0km
     assert len(h.search_calls) == 2
     assert h.search_calls[0]["max_distance_km"] == 3.0
     assert h.search_calls[1]["max_distance_km"] == 5.0

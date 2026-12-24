@@ -4,32 +4,31 @@ from __future__ import annotations
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal, Optional
+from typing import Any, Callable, Literal, Optional, Sequence
 
 from pydantic import BaseModel, Field
 
 from core.config import RESOLVE_LOCATION_MAX_RETRIES
+from utils.geo import haversine_km
 from utils.text import norm_key
 
 logger = logging.getLogger(__name__)
 
 Kind = Literal["admin", "point", "admin_not_found", "unresolved_point", "ambiguous"]
 
-# admin_lookup(level, name, city_id=None, district_id=None) -> list[{"id", "name", "city_id"?, "district_id"?}]
 AdminLookup = Callable[..., list[dict[str, Any]]]
-# geocode(query, hint) -> {"lat": float, "lng": float} | {"ambiguous": True, "candidates": list[dict]} | None
 Geocode = Callable[[str, Optional[str]], Optional[dict[str, Any]]]
 
 _ALIASES = {
     "tphcm": "ho chi minh", "tp hcm": "ho chi minh", "hcm": "ho chi minh", "sg": "ho chi minh", "sai gon": "ho chi minh", "saigon": "ho chi minh",
     "hn": "ha noi", "dn": "da nang", "bd": "binh duong", "ct": "can tho", "hp": "hai phong", "dna": "dong nai",
-    # Ánh xạ các quận cũ của TP.HCM đã sáp nhập vào Thành phố Thủ Đức
     "2": "thu duc", "quan 2": "thu duc", "q2": "thu duc", "q 2": "thu duc",
     "9": "thu duc", "quan 9": "thu duc", "q9": "thu duc", "q 9": "thu duc",
     "tp thu duc": "thu duc", "thanh pho thu duc": "thu duc",
 }
-_PREFIXES: list[tuple[str, str]] = [   # (tiền tố đã bỏ dấu, cấp gợi ý)
+_PREFIXES: list[tuple[str, str]] = [
     ("thanh pho ", "city"), ("tinh ", "city"), ("tp. ", "city"), ("tp ", "city"),
     ("thi xa ", "district"), ("quan ", "district"), ("huyen ", "district"), ("q. ", "district"), ("q ", "district"),
     ("thi tran ", "ward"), ("phuong ", "ward"), ("xa ", "ward"), ("p. ", "ward"), ("p ", "ward"),
@@ -42,7 +41,7 @@ _PLACE_HINTS = re.compile(
 )
 
 
-_ALIAS_DISPLAY = {   # alias -> tên chính thức CÓ DẤU, dùng làm từ khoá gửi lên server
+_ALIAS_DISPLAY = {
     "ho chi minh": "Hồ Chí Minh", "ha noi": "Hà Nội", "da nang": "Đà Nẵng", "binh duong": "Bình Dương",
     "can tho": "Cần Thơ", "hai phong": "Hải Phòng", "dong nai": "Đồng Nai",
     "thu duc": "Thủ Đức",
@@ -228,6 +227,45 @@ def _enrich_admin_candidates(
     return enriched
 
 
+_UNCOMMA_ADMIN_SUFFIXES: tuple[str, ...] = tuple(
+    sorted(
+        {
+            "thanh pho ho chi minh", "tp ho chi minh", "tp hcm", "tphcm",
+            "ho chi minh", "hcm", "sai gon", "saigon",
+            "thanh pho ha noi", "tp ha noi", "ha noi", "hanoi",
+            "thanh pho da nang", "tp da nang", "da nang", "danang",
+            "tinh binh duong", "binh duong",
+            "tinh dong nai", "dong nai",
+            "thanh pho can tho", "tp can tho", "can tho",
+            "thanh pho thu duc", "tp thu duc", "thu duc",
+        },
+        key=len,
+        reverse=True,
+    )
+)
+
+
+def _split_uncomma_admin(name: str) -> Optional[tuple[str, str]]:
+    """Tách chuỗi hành chính không có dấu phẩy thành `(head, tail)` theo hậu tố tỉnh/thành đã biết.
+
+    Ví dụ: 'Quận 1 TP.HCM' -> ('Quận 1', 'TP.HCM'); 'Linh Trung Thủ Đức' -> ('Linh Trung', 'Thủ Đức').
+    """
+    raw = (name or "").strip()
+    if not raw or "," in raw:
+        return None
+    words = raw.split()
+    if len(words) < 2:
+        return None
+    for cut in range(1, len(words)):
+        tail_raw = " ".join(words[cut:])
+        tail_norm = norm_key(_dedot(tail_raw))
+        if tail_norm in _UNCOMMA_ADMIN_SUFFIXES:
+            head_raw = " ".join(words[:cut]).strip(" ,.-")
+            if head_raw:
+                return head_raw, tail_raw.strip(" ,.-")
+    return None
+
+
 def resolve_admin(text: str, admin_lookup: AdminLookup, region_hint: Optional[str] = None) -> LocationResolution:
     """Chỉ thử phân giải như đơn vị hành chính. Trả kind='admin' | 'ambiguous' | 'admin_not_found'."""
     parts = [p.strip() for p in (text or "").split(",") if p.strip()]
@@ -239,7 +277,6 @@ def resolve_admin(text: str, admin_lookup: AdminLookup, region_hint: Optional[st
         c = _lookup_exact("city", region_hint, admin_lookup)
         region_city = c[0].get("id") if len(c) == 1 else None
 
-    # --- "Phường, Quận" hoặc "Quận, Thành phố"
     if len(parts) >= 2:
         d = _lookup_exact("district", parts[1], admin_lookup, city_id=region_city)
         if len(d) == 1:
@@ -261,7 +298,6 @@ def resolve_admin(text: str, admin_lookup: AdminLookup, region_hint: Optional[st
                 return LocationResolution("ambiguous", level="ward", candidates=_enrich_admin_candidates("ward", ww, admin_lookup, city_id))
         return LocationResolution("admin_not_found")
 
-    # --- một thành phần
     name = parts[0]
     hint = level_hint(name)
     order = [hint] + [lv for lv in ("city", "district", "ward") if lv != hint] if hint else ["city", "district", "ward"]
@@ -272,6 +308,13 @@ def resolve_admin(text: str, admin_lookup: AdminLookup, region_hint: Optional[st
             return _row_to_resolution(level, rows[0], region_city)
         if len(rows) > 1:
             return LocationResolution("ambiguous", level=level, candidates=_enrich_admin_candidates(level, rows, admin_lookup, region_city))
+
+    split_res = _split_uncomma_admin(name)
+    if split_res is not None:
+        head_part, tail_part = split_res
+        res_split = resolve_admin(f"{head_part}, {tail_part}", admin_lookup, region_hint)
+        if res_split.kind in ("admin", "ambiguous"):
+            return res_split
     return LocationResolution("admin_not_found")
 
 
@@ -296,9 +339,8 @@ def resolve_location(
             return res
 
     if kind == "admin":
-        return LocationResolution("admin_not_found")   # NLU chắc chắn là hành chính mà DB không có -> "chưa có dữ liệu"
+        return LocationResolution("admin_not_found")
 
-    # 'ĐH Bách Khoa, Hà Nội' -> geocode('ĐH Bách Khoa, Hà Nội', hint='Hà Nội') nếu chưa có hint
     hint = region_hint
     if hint is None and "," in text:
         tail = text.rsplit(",", 1)[1].strip()
@@ -343,19 +385,16 @@ def _location_retry_variants(
     parts = [p.strip() for p in text.split(",") if p.strip()]
 
     if failed_kind == "admin_not_found":
-        # Địa chỉ hành chính >= 3 phần ("Phường X, TP Thủ Đức, TP HCM") -> rút về (phần đầu, phần cuối) hoặc phần đầu + hint
         if len(parts) >= 3:
             variants.append((f"{parts[0]}, {parts[-1]}", kind, region_hint))
         if len(parts) >= 2:
             variants.append((parts[0], kind, region_hint or parts[-1]))
         return variants
 
-    # Trường hợp unresolved_point: tách lõi trước dấu phẩy + dùng tail làm region_hint; hoặc rút ngắn prefix thừa
     if len(parts) >= 2:
         tail_hint = region_hint or infer_region_from_location_text(parts[-1]) or parts[-1]
         variants.append((parts[0], kind, tail_hint))
 
-    # Gọt tiền tố mô tả vị trí thường gặp khi geocode thất bại ("cổng sau ...", "đối diện ...", "khu vực ...")
     stripped = re.sub(
         r"^(?:(?:cổng|cong)\s+(?:trước|truoc|sau|chính|chinh|phụ|phu)|khu\s+(?:vực|vuc)|gần|gan|quanh|đối\s+diện|doi\s+dien|bên\s+cạnh|ben\s+canh|cạnh|canh|sát|sat)\s+",
         "",
@@ -399,13 +438,15 @@ def resolve_location_with_retry(
     geocode: Geocode,
     region_hint: Optional[str] = None,
     *,
+    canonical_query: Optional[str] = None,
     max_retries: int = RESOLVE_LOCATION_MAX_RETRIES,
     llm: Any = None,
 ) -> tuple[LocationResolution, list[dict[str, Any]]]:
     """Phân giải địa danh có cơ chế retry tối đa `max_retries` lần khi gặp `admin_not_found` / `unresolved_point`.
 
-    - Lần 0: gọi `resolve_location` với nguyên bản.
-    - Retry 1: thử các biến thể cấu trúc chuỗi (tối đa 1 lần gọi thực tế khác query).
+    - Lần 0: nếu `kind != 'admin'` và có `canonical_query` khác `text`, ưu tiên gọi `primary_canonical` trước;
+      ngược lại gọi `resolve_location` với `text` nguyên bản.
+    - Retry 1: thử `text` gốc (nếu đã dùng canonical) hoặc biến thể cấu trúc chuỗi (không tốn LLM).
     - Retry 2 (nếu vẫn not_found và có `llm`): gọi Cloud LLM viết lại tên địa danh chuẩn xác hơn rồi thử lại.
     """
     attempts: list[dict[str, Any]] = []
@@ -423,13 +464,32 @@ def resolve_location_with_retry(
         })
         return res
 
-    res = _run_once(text, kind, region_hint, "primary")
+    clean_canon = (canonical_query or "").strip()
+    use_canonical_first = bool(
+        kind != "admin"
+        and clean_canon
+        and norm_key(clean_canon) != norm_key(text or "")
+    )
+
+    if use_canonical_first:
+        canon_hint = region_hint or infer_region_from_location_text(clean_canon)
+        res = _run_once(clean_canon, "place", canon_hint, "primary_canonical")
+    else:
+        res = _run_once(text, kind, region_hint, "primary")
+
     if res.kind in ("admin", "point", "ambiguous") or max_retries <= 0:
         return res, attempts
 
     retries_used = 0
 
-    # Retry 1: biến thể cấu trúc chuỗi (không tốn LLM)
+    if use_canonical_first and (text or "").strip():
+        raw_key = (norm_key(text), kind, norm_key(region_hint or ""))
+        if raw_key not in tried_keys and retries_used < max_retries:
+            retries_used += 1
+            res = _run_once(text, kind, region_hint, f"retry_{retries_used}_raw")
+            if res.kind in ("admin", "point", "ambiguous"):
+                return res, attempts
+
     for var_q, var_k, var_h in _location_retry_variants(text, kind, res.kind, region_hint):
         if retries_used >= max_retries:
             break
@@ -441,7 +501,6 @@ def resolve_location_with_retry(
         if res.kind in ("admin", "point", "ambiguous"):
             return res, attempts
 
-    # Retry 2: Cloud LLM chuẩn hóa/rút gọn tên địa danh
     if retries_used < max_retries and llm is not None and (text or "").strip():
         rw = _rewrite_location_with_llm(text, region_hint, res.kind, llm)
         if rw and rw.rewritten_query:
@@ -453,3 +512,62 @@ def resolve_location_with_retry(
                 res = _run_once(rw_q, rw_k, region_hint, f"retry_{retries_used}_llm_rewrite")
 
     return res, attempts
+
+
+def resolve_corridor_anchors(
+    stops: Sequence[str],
+    geocode: Geocode,
+    region_hint: Optional[str] = None,
+    *,
+    max_workers: int = 6,
+    dedup_km: float = 0.3,
+) -> list[dict[str, Any]]:
+    """Geocode song song danh sách nhà ga/điểm dừng của một tuyến, khử trùng các điểm gần nhau <= `dedup_km`."""
+    cleaned_stops: list[str] = []
+    seen_norm: set[str] = set()
+    for raw in stops:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        nk = norm_key(s)
+        if nk and nk not in seen_norm:
+            seen_norm.add(nk)
+            cleaned_stops.append(s)
+    if not cleaned_stops:
+        return []
+
+    def _geo_one(stop_text: str) -> Optional[dict[str, Any]]:
+        hint = region_hint or infer_region_from_location_text(stop_text)
+        try:
+            geo = geocode(stop_text, hint)
+        except Exception:
+            return None
+        if not isinstance(geo, dict):
+            return None
+        if geo.get("lat") is not None and geo.get("lng") is not None:
+            return {"name": stop_text.split(",", 1)[0].strip() or stop_text, "lat": float(geo["lat"]), "lng": float(geo["lng"])}
+        if geo.get("ambiguous") and isinstance(geo.get("candidates"), list):
+            for cand in geo["candidates"]:
+                if isinstance(cand, dict) and cand.get("lat") is not None and cand.get("lng") is not None:
+                    return {
+                        "name": stop_text.split(",", 1)[0].strip() or stop_text,
+                        "lat": float(cand["lat"]),
+                        "lng": float(cand["lng"]),
+                    }
+        return None
+
+    workers = max(1, min(max_workers, len(cleaned_stops)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        raw_results = list(pool.map(_geo_one, cleaned_stops))
+
+    anchors: list[dict[str, Any]] = []
+    for item in raw_results:
+        if item is None:
+            continue
+        too_close = any(
+            haversine_km(item["lat"], item["lng"], existing["lat"], existing["lng"]) <= dedup_km
+            for existing in anchors
+        )
+        if not too_close:
+            anchors.append(item)
+    return anchors

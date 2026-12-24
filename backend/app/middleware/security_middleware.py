@@ -12,19 +12,18 @@ from app.schemas.response import ErrorDTO
 
 logger = logging.getLogger(__name__)
 
-# Regex phát hiện các mẫu SQL Injection nguy hiểm
 SQLI_PATTERNS = [
-    r"(\%27|\')\s*(\b(or|and)\b|--|\;)",             # Nháy đơn kèm mệnh đề OR/AND hoặc comment
-    r"(\b(or|and)\b\s+[\'\"]?\w+[\'\"]?\s*=\s*[\'\"]?\w+[\'\"]?)", # OR 1=1, AND 'a'='a'
-    r"\b(union\s+(all\s+)?select)\b",                # UNION SELECT
-    r"\b(select\s+.+\s+from)\b",                     # SELECT ... FROM
-    r"\b(insert\s+into.+values)\b",                  # INSERT INTO
-    r"\b(drop\s+(table|database|view|index))\b",      # DROP TABLE/DATABASE
-    r"\b(truncate\s+table)\b",                       # TRUNCATE TABLE
-    r"\b(alter\s+table)\b",                          # ALTER TABLE
-    r"\b(exec(\s|\+)+(s|x)p\w+)\b",                  # EXEC xp_cmdshell
-    r";\s*--",                                       # Semicolon comment
-    r"--\s*$",                                       # Comment cuối dòng
+    r"(\%27|\')\s*(\b(or|and)\b|--|\;)",
+    r"(\b(or|and)\b\s+[\'\"]?\w+[\'\"]?\s*=\s*[\'\"]?\w+[\'\"]?)",
+    r"\b(union\s+(all\s+)?select)\b",
+    r"\b(select\s+.+\s+from)\b",
+    r"\b(insert\s+into.+values)\b",
+    r"\b(drop\s+(table|database|view|index))\b",
+    r"\b(truncate\s+table)\b",
+    r"\b(alter\s+table)\b",
+    r"\b(exec(\s|\+)+(s|x)p\w+)\b",
+    r";\s*--",
+    r"--\s*$",
 ]
 
 COMPILED_SQLI_REGEXES = [re.compile(p, re.IGNORECASE) for p in SQLI_PATTERNS]
@@ -40,7 +39,6 @@ class SQLInjectionMiddleware(BaseHTTPMiddleware):
     def _matches_sqli(self, text: str) -> bool:
         if not text:
             return False
-        # Kiểm tra cả chuỗi nguyên bản và chuỗi đã decode URL
         decoded = unquote_plus(text)
         for pattern in COMPILED_SQLI_REGEXES:
             if pattern.search(text) or pattern.search(decoded):
@@ -51,7 +49,6 @@ class SQLInjectionMiddleware(BaseHTTPMiddleware):
         if not self.enabled:
             return await call_next(request)
 
-        # 1. Kiểm tra raw URL query params
         raw_query = request.url.query
         if self._matches_sqli(raw_query):
             request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
@@ -73,7 +70,6 @@ class SQLInjectionMiddleware(BaseHTTPMiddleware):
                 headers={"X-Request-ID": request_id},
             )
 
-        # 2. Kiểm tra đường dẫn path
         path = request.url.path
         if self._matches_sqli(path):
             request_id = getattr(request.state, "request_id", str(uuid.uuid4()))

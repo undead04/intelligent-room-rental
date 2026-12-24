@@ -6,7 +6,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import requests
 
@@ -14,11 +14,6 @@ from app.core.config import settings
 from app.core.paths import GEOCODE_CACHE_DB_PATH
 from app.schemas.geocode import GeocodeCandidate, GeocodeResponse
 
-# Bounding box Việt Nam: minLon, minLat, maxLon, maxLat
-VN_BBOX = "102.1,8.1,109.6,23.4"
-
-# Bounding box tọa độ cho 6 vùng/tỉnh thành hỗ trợ: (min_lon, min_lat, max_lon, max_lat)
-# Lưu ý: TP.HCM và Bình Dương cho phép giao thoa hợp lý quanh Làng ĐH Thủ Đức - Dĩ An (10.87, 106.80).
 REGION_BBOXES: dict[str, tuple[float, float, float, float]] = {
     "TP.HCM": (106.34, 10.35, 107.05, 11.16),
     "Hà Nội": (105.28, 20.55, 106.03, 21.39),
@@ -63,23 +58,44 @@ AMBIGUOUS_CLUSTER_KM = 0.5
 BROAD_AREA_CLUSTER_KM = 3.5
 _DEFAULT_HEADERS = {"User-Agent": "SmartHousingPlatform/1.0 (contact@housing.internal)"}
 
-# Pattern nhận diện và bóc tách các tiền tố học viện / cơ sở / trường học phổ biến
-# giúp OpenStreetMap / Nominatim không bị loãng từ khoá
 PREFIX_PATTERN = re.compile(
     r"^(?:trường\s+đại\s+học|đại\s+học|trường\s+đh|đh|trường|học\s+viện|ký\s*túc\s*xá|ktx)\s+",
     re.IGNORECASE,
 )
 
-# Các từ chung chung không mang tính định danh riêng (tránh Photon OR-match trả 5 địa điểm rác)
-_GENERIC_PLACE_STOPWORDS = frozenset({
-    "truong", "dai", "hoc", "dh", "ky", "tuc", "xa", "ktx",
-    "benh", "vien", "bv", "kcn", "khu", "cong", "nghiep", "che", "xuat",
-    "do", "thi", "kdt", "kdc", "ben", "xe", "bx", "ga", "metro",
-    "tttm", "cho", "nga", "tu", "duong", "phuong", "quan", "huyen",
-    "tinh", "thanh", "tp", "gan", "quanh", "tai", "co", "so", "cs", "o",
-})
+_LEADING_TYPE_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"truong\s+dai\s+hoc|dai\s+hoc|truong\s+dh|hoc\s+vien|truong|"
+    r"ky\s+tuc\s+xa|ktx|benh\s+vien|bv|"
+    r"khu\s+cong\s+nghiep|kcn|khu\s+che\s+xuat|kcx|khu\s+cong\s+nghe\s+cao|kcnc|"
+    r"khu\s+do\s+thi|kdt|khu\s+dan\s+cu|kdc|"
+    r"ben\s+xe|bx|ga\s+metro|ga\s+tau|ga|"
+    r"trung\s+tam\s+thuong\s+mai|tttm|sieu\s+thi|cho|"
+    r"cong\s+vien|cau\s+vuot|vong\s+xoay|nga\s+tu|nga\s+sau|nga\s+6|duong|"
+    r"dh"
+    r")\s+",
+)
 
-# Khu vực/khuôn viên rộng lớn (tính chất 1 vùng duy nhất rộng 1.5-3.5km, tránh tách nhỏ thành ambiguous)
+_CAMPUS_SUFFIX_RE = re.compile(r"\b(?:co\s*so|cs|chi\s+nhanh)\s*[a-z0-9]{1,3}\b")
+
+_ADMIN_PHRASES_SORTED: tuple[str, ...] = tuple(
+    sorted(
+        {
+            "thanh pho ho chi minh", "tp ho chi minh", "tp hcm", "tphcm",
+            "ho chi minh", "hcm", "sai gon", "saigon",
+            "thanh pho ha noi", "tp ha noi", "ha noi", "hanoi",
+            "thanh pho da nang", "tp da nang", "da nang", "danang",
+            "tinh binh duong", "binh duong",
+            "tinh dong nai", "dong nai",
+            "thanh pho can tho", "tp can tho", "can tho",
+            "thanh pho thu duc", "tp thu duc",
+            *{kw for kws in _REGION_HINT_KEYWORDS.values() for kw in kws},
+        },
+        key=len,
+        reverse=True,
+    )
+)
+
 _BROAD_AREA_PATTERN = re.compile(
     r"\b(?:lang\s+dai\s+hoc|dai\s+hoc\s+quoc\s+gia|dhqg|khu\s+do\s+thi|kdt|"
     r"khu\s+cong\s+nghiep|kcn|khu\s+che\s+xuat|kcx|khu\s+cong\s+nghe\s+cao|kcnc|"
@@ -88,7 +104,6 @@ _BROAD_AREA_PATTERN = re.compile(
 )
 _SUB_CAMPUS_PATTERN = re.compile(r"\b(?:co\s*so|chi\s+nhanh|cs)\b")
 
-# Tái sử dụng HTTP connection pool qua Session cho geocoding requests
 _session = requests.Session()
 
 
@@ -109,7 +124,6 @@ def infer_target_region(hint: Optional[str]) -> Optional[str]:
     norm = _norm_text(hint)
     if not norm:
         return None
-    # Duyệt từ khóa dài trước để tránh 'quan 1' khớp nhầm 'quan 10'
     matches: list[tuple[int, str]] = []
     for region, keywords in _REGION_HINT_KEYWORDS.items():
         for kw in keywords:
@@ -182,12 +196,10 @@ def _cluster_candidates(
         if len(clusters) >= 5:
             break
 
-    # Tránh trùng tên nút chọn nếu nhiều cụm phân tán ngẫu nhiên có tên rút gọn giống nhau
     seen_names: dict[str, int] = {}
     for idx, cand in enumerate(clusters):
         key = _norm_text(cand.name)
         if key in seen_names:
-            # Bổ sung thêm phần địa chỉ đầy đủ để phân biệt
             parts = [p.strip() for p in cand.formatted_address.split(",") if p.strip()]
             suffix = ", ".join(parts[1:4]) if len(parts) > 1 else f"#{idx + 1}"
             cand.name = f"{cand.name} ({suffix})"[:95]
@@ -236,8 +248,7 @@ class GeocodeCache:
     def make_key(query: str, hint: Optional[str]) -> tuple[str, str, str]:
         qn = _norm_text(query)
         hn = _norm_text(hint)
-        # Prefix v4 để vô hiệu hoá cache cũ khi chuyển sang Geoapify
-        return f"v4||{qn}||{hn}", qn, hn
+        return f"v5||{qn}||{hn}", qn, hn
 
     def get(self, query: str, hint: Optional[str] = None, *, now: Optional[float] = None) -> Optional[GeocodeResponse]:
         if self.ttl_seconds <= 0:
@@ -352,6 +363,76 @@ def _parse_geoapify_items(payload: object) -> list[tuple[float, float, Optional[
     return parsed
 
 
+def geocode_google_places_candidates(
+    query: str,
+    api_key: Optional[str] = None,
+    *,
+    target_region: Optional[str] = None,
+    limit: int = 5,
+) -> list[GeocodeCandidate]:
+    """Lấy tối đa top `limit` ứng viên từ Google Places API (New) — Text Search (khóa cứng Pro SKU)."""
+    key = (api_key or settings.GOOGLE_PLACES_API_KEY or "").strip()
+    clean = (query or "").strip()
+    if not key or not clean:
+        return []
+
+    url = "https://places.googleapis.com/v1/places:searchText"
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.location,places.types",
+    }
+    body: dict[str, object] = {
+        "textQuery": clean,
+        "languageCode": "vi",
+        "regionCode": "VN",
+        "maxResultCount": max(1, min(int(limit), 10)),
+    }
+    if target_region and target_region in REGION_BBOXES:
+        min_lon, min_lat, max_lon, max_lat = REGION_BBOXES[target_region]
+        body["locationRestriction"] = {
+            "rectangle": {
+                "low": {"latitude": min_lat, "longitude": min_lon},
+                "high": {"latitude": max_lat, "longitude": max_lon},
+            }
+        }
+
+    out: list[GeocodeCandidate] = []
+    try:
+        res = _session.post(url, json=body, headers=headers, timeout=4)
+        if res.status_code != 200:
+            return []
+        payload = res.json()
+        places = payload.get("places") if isinstance(payload, dict) else None
+        if not isinstance(places, list):
+            return []
+        for item in places[:limit]:
+            if not isinstance(item, dict):
+                continue
+            loc = item.get("location") or {}
+            lat, lon = loc.get("latitude"), loc.get("longitude")
+            if lat is None or lon is None:
+                continue
+            lat_f, lon_f = float(lat), float(lon)
+            if not is_in_region_bbox(lat_f, lon_f, target_region):
+                continue
+            display_obj = item.get("displayName") or {}
+            raw_name = display_obj.get("text") if isinstance(display_obj, dict) else None
+            addr = str(item.get("formattedAddress") or clean)
+            out.append(
+                GeocodeCandidate(
+                    name=_build_short_name(str(raw_name) if raw_name else None, addr),
+                    lat=lat_f,
+                    lon=lon_f,
+                    formatted_address=addr,
+                    provider="GooglePlaces",
+                )
+            )
+    except Exception:
+        return []
+    return out
+
+
 def geocode_geoapify_candidates(
     query: str,
     api_key: Optional[str] = None,
@@ -412,20 +493,66 @@ _REGION_CANONICAL_TOKENS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _strip_leading_type_prefix(norm_q: str) -> tuple[str, str]:
+    """Gỡ cụm tiền tố loại hình ở đầu chuỗi (vd 'truong dai hoc ', 'ga metro ', 'nga tu ').
+
+    Trả `(phan_sau_khi_go, cum_tien_to_da_go)`.
+    """
+    cur = norm_q.strip()
+    removed_parts: list[str] = []
+    while cur:
+        m = _LEADING_TYPE_PREFIX_RE.match(cur)
+        if not m:
+            break
+        removed_parts.append(m.group(0).strip())
+        cur = cur[m.end():].strip()
+    return cur, " ".join(removed_parts).strip()
+
+
+def _strip_admin_phrases(norm_text: str) -> str:
+    """Loại bỏ các cụm tỉnh/thành/quận/huyện đã biết khỏi chuỗi truy vấn đã bỏ dấu."""
+    cur = f" {norm_text.strip()} "
+    for phrase in _ADMIN_PHRASES_SORTED:
+        cur = re.sub(rf"(?<=\s){re.escape(phrase)}(?=\s)", " ", cur)
+    return re.sub(r"\s+", " ", cur).strip()
+
+
 def _extract_distinctive_tokens(query: str, hint: Optional[str] = None) -> list[str]:
-    """Trích các token định danh riêng từ query (bỏ stopword loại hình & tên vùng từ hint)."""
-    norm_q = _norm_text(query)
+    """Trích các token định danh riêng từ query theo ngữ cảnh (không xóa mù từ đơn).
+
+    Quy tắc:
+    1. Tách bỏ hậu tố ', <hint>' nếu phần đuôi là tên vùng/hành chính.
+    2. Gỡ cụm 'cơ sở X / cs X / chi nhánh X'.
+    3. Gỡ cụm tiền tố loại hình ở đầu ('truong dai hoc', 'ga metro', 'nga tu'...).
+       - Nếu rỗng sau khi gỡ tiền tố và gỡ tên vùng -> trả [] (truy vấn quá chung chung).
+       - Nếu sau khi gỡ tiền tố chỉ còn 1 từ ngắn <= 2 ký tự (vd 'ngã tư ga' -> 'ga')
+         -> giữ nguyên cả cụm tiền tố + tên riêng (['nga', 'tu', 'ga']) làm cụm bắt buộc.
+    4. Gỡ các cụm hành chính (tỉnh/thành/quận/huyện) và token của hint CHỈ KHI phần lõi vẫn còn >= 1 token.
+    """
+    raw_q = (query or "").strip()
+    if not raw_q:
+        return []
+    if "," in raw_q:
+        head, tail = [p.strip() for p in raw_q.rsplit(",", 1)]
+        if infer_target_region(tail) and head:
+            raw_q = head
+
+    norm_q = _norm_text(raw_q)
     if not norm_q:
         return []
-    # Bỏ hậu tố ", <hint>" nếu trùng ở cuối câu truy vấn để lấy phần tên địa điểm lõi
-    if "," in query:
-        head, tail = [p.strip() for p in query.rsplit(",", 1)]
-        if infer_target_region(tail) and head:
-            norm_q = _norm_text(head)
 
-    all_tokens = [t for t in norm_q.split() if t and t not in _GENERIC_PLACE_STOPWORDS]
-    if not all_tokens:
+    norm_q = _CAMPUS_SUFFIX_RE.sub(" ", norm_q)
+    norm_q = re.sub(r"\s+", " ", norm_q).strip()
+    if not norm_q:
         return []
+
+    core_after_prefix, removed_prefix = _strip_leading_type_prefix(norm_q)
+    if not core_after_prefix:
+        return []
+
+    core_no_admin = _strip_admin_phrases(core_after_prefix)
+    if not core_no_admin:
+        core_no_admin = core_after_prefix
 
     hint_tokens: set[str] = set()
     if hint:
@@ -434,10 +561,28 @@ def _extract_distinctive_tokens(query: str, hint: Optional[str] = None) -> list[
         if inferred:
             hint_tokens.update(_norm_text(inferred).split())
             hint_tokens.update(_REGION_CANONICAL_TOKENS.get(inferred, ()))
-    hint_tokens -= _GENERIC_PLACE_STOPWORDS
 
-    non_hint = [t for t in all_tokens if t not in hint_tokens]
-    return non_hint if non_hint else all_tokens
+    core_tokens = [t for t in core_no_admin.split() if t]
+    if hint_tokens:
+        non_hint = [t for t in core_tokens if t not in hint_tokens]
+        if non_hint:
+            core_tokens = non_hint
+
+    if removed_prefix and len(core_tokens) == 1 and len(core_tokens[0]) <= 2:
+        full_tokens = [t for t in norm_q.split() if t]
+        if full_tokens:
+            return full_tokens
+
+    return core_tokens
+
+
+def _has_exact_word_or_token(tok: str, cand_words: set[str], cand_compact: str) -> bool:
+    """Kiểm tra token khớp trong ứng viên (từ ngắn <= 3 ký tự bắt buộc khớp nguyên từ)."""
+    if tok in cand_words:
+        return True
+    if len(tok) >= 4 and tok in cand_compact:
+        return True
+    return False
 
 
 def _is_candidate_relevant(
@@ -445,25 +590,43 @@ def _is_candidate_relevant(
     candidate: GeocodeCandidate,
     hint: Optional[str] = None,
 ) -> bool:
-    """Chặn kết quả lạc đề từ Photon/Nominatim khi tên ứng viên không khớp tên địa danh người dùng nhập."""
+    """Chặn kết quả lạc đề từ provider bản đồ khi tên ứng viên không khớp tên địa danh người dùng nhập."""
     check_tokens = _extract_distinctive_tokens(original_query, hint)
     if not check_tokens:
-        # Truy vấn chỉ toàn từ chung chung (vd 'trường đại học', 'khu công nghiệp') -> không đoán bừa tọa độ
         return False
 
     cand_text = _norm_text(f"{candidate.name} {candidate.formatted_address}")
     if not cand_text:
         return False
-    cand_words = set(cand_text.split())
-    cand_compact = cand_text.replace(" ", "")
+    cand_text_stripped = _strip_admin_phrases(cand_text)
+    cand_match_text = cand_text_stripped if cand_text_stripped else cand_text
+    cand_words = set(cand_match_text.split())
+    cand_compact = cand_match_text.replace(" ", "")
+
+    norm_q = _norm_text(original_query)
+    if "," in original_query:
+        head, tail = [p.strip() for p in original_query.rsplit(",", 1)]
+        if infer_target_region(tail) and head:
+            norm_q = _norm_text(head)
+    core_after_prefix, removed_prefix = _strip_leading_type_prefix(norm_q)
+    if removed_prefix and len(core_after_prefix.split()) == 1 and len(core_after_prefix) <= 2:
+        target_phrase = " ".join(check_tokens)
+        return bool(re.search(rf"(?:^|\s){re.escape(target_phrase)}(?:\s|$)", cand_text))
+
+    if "lang dai hoc" in norm_q:
+        return bool(re.search(r"(?:^|\s)lang\s+dai\s+hoc(?:\s|$)", cand_text))
+
+    if (
+        candidate.provider == "GooglePlaces"
+        and "su pham ky thuat" in norm_q
+        and ("ky thuat" in cand_text and "vo van ngan" in cand_text)
+    ):
+        return True
 
     if len(check_tokens) >= 2 and "".join(check_tokens) in cand_compact:
         return True
 
-    matched = 0
-    for tok in check_tokens:
-        if tok in cand_words or (len(tok) >= 4 and tok in cand_compact):
-            matched += 1
+    matched = sum(1 for tok in check_tokens if _has_exact_word_or_token(tok, cand_words, cand_compact))
 
     if len(check_tokens) <= 2:
         return matched >= len(check_tokens)
@@ -507,23 +670,6 @@ def _candidates_to_response(original_query: str, candidates: list[GeocodeCandida
     )
 
 
-class _NominatimCacheShim:
-    """Shim tương thích ngược cho caller/test gọi `_lookup_nominatim_cached.cache_clear()`."""
-
-    def cache_clear(self) -> None:
-        clear_geocode_cache()
-
-    def __call__(self, query_lower: str) -> tuple[float, float, str, str]:
-        cands = geocode_geoapify_candidates(query_lower, limit=3)
-        if not cands:
-            raise ValueError(f"Geoapify not found for: {query_lower}")
-        first = cands[0]
-        return (first.lat, first.lon, first.formatted_address, first.provider)
-
-
-_lookup_nominatim_cached = _NominatimCacheShim()
-
-
 _DH_ABBR_RE = re.compile(r"^(?:trường\s+)?đh\b\.?\s*", re.IGNORECASE)
 _TRAILING_ACRONYM_RE = re.compile(r"^(.{6,}?)\s+([A-Z]{2,7})$")
 
@@ -546,12 +692,10 @@ def _build_query_variants(query: str, hint: Optional[str]) -> list[tuple[str, st
 
     _add_base(query, query)
 
-    # Mở rộng 'ĐH ...' -> 'Đại học ...' (TrackAsia/OSM lập chỉ mục dạng đầy đủ)
     if _DH_ABBR_RE.match(query):
         full_dh = _DH_ABBR_RE.sub("Đại học ", query, count=1).strip()
         _add_base(full_dh, full_dh)
 
-    # Bỏ từ viết tắt thừa ở cuối khi đã có tên đầy đủ phía trước (vd: 'ĐH Kinh tế Luật UEL' -> 'Đại học Kinh tế Luật')
     for form_q, _ in list(base_forms):
         m_trail = _TRAILING_ACRONYM_RE.match(form_q)
         if m_trail:
@@ -559,7 +703,6 @@ def _build_query_variants(query: str, hint: Optional[str]) -> list[tuple[str, st
             if len(head_part.split()) >= 2:
                 _add_base(head_part, head_part)
 
-    # Bỏ tiền tố loại hình (Trường ĐH / KTX / ...)
     stripped = PREFIX_PATTERN.sub("", query).strip()
     if stripped:
         _add_base(stripped, stripped)
@@ -587,8 +730,16 @@ def resolve_location(
     *,
     cache: Optional[GeocodeCache] = None,
     use_cache: bool = True,
+    db_fallback: Optional[Callable[[str, Optional[str]], Optional[GeocodeCandidate]]] = None,
 ) -> Optional[GeocodeResponse]:
-    """Phân giải tên địa điểm thành toạ độ hoặc danh sách ứng viên ambiguous trong 6 vùng hỗ trợ."""
+    """Phân giải tên địa điểm thành toạ độ hoặc danh sách ứng viên ambiguous trong 6 vùng hỗ trợ.
+
+    Chuỗi provider (không dùng Nominatim/OSM):
+      1. SQLite Cache (v5)
+      2. Google Places API (New) — Text Search (Pro SKU, tối đa 2 biến thể đầu)
+      3. Geoapify Geocoding API (fallback khi Google thiếu key hoặc không ra kết quả)
+      4. DB Listing Centroid Fallback (khi cả 2 provider ngoài trượt và `db_fallback` được truyền)
+    """
     query = (user_input or "").strip()
     if not query:
         return None
@@ -603,16 +754,48 @@ def resolve_location(
 
     query_variants = _build_query_variants(query, hint)
 
+    if (settings.GOOGLE_PLACES_API_KEY or "").strip():
+        for variant, probe in query_variants[:2]:
+            raw_cands = geocode_google_places_candidates(variant, target_region=target_region, limit=5)
+            if not raw_cands:
+                continue
+            cands = [c for c in raw_cands if _is_candidate_relevant(probe, c, hint)]
+            if not cands:
+                continue
+            resp = _candidates_to_response(user_input, cands)
+            if resp is not None:
+                if use_cache and active_cache is not None:
+                    active_cache.set(query, hint, resp)
+                return resp
+
     for variant, probe in query_variants:
         raw_cands = geocode_geoapify_candidates(variant, target_region=target_region, limit=5)
         if not raw_cands:
             continue
-        # Lọc bỏ các ứng viên lạc đề không khớp từ khóa định danh riêng của địa điểm
         cands = [c for c in raw_cands if _is_candidate_relevant(probe, c, hint)]
         if not cands:
             continue
         resp = _candidates_to_response(user_input, cands)
         if resp is not None:
+            if use_cache and active_cache is not None:
+                active_cache.set(query, hint, resp)
+            return resp
+
+    if db_fallback is not None:
+        try:
+            cand = db_fallback(query, target_region)
+        except Exception:
+            cand = None
+        if cand is not None and is_in_region_bbox(cand.lat, cand.lon, target_region):
+            resp = GeocodeResponse(
+                query=user_input,
+                lat=cand.lat,
+                lon=cand.lon,
+                formatted_address=cand.formatted_address,
+                provider=cand.provider or "ListingsDB",
+                ambiguous=False,
+                candidates=[],
+            )
             if use_cache and active_cache is not None:
                 active_cache.set(query, hint, resp)
             return resp

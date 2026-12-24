@@ -64,7 +64,6 @@ def be():
     http.set_client(None)
 
 
-# ---------------- http ----------------
 def test_unwrap_response_variants():
     u = http.unwrap_response
     assert u(httpx.Response(404, json={}))["status"] == 404
@@ -91,7 +90,6 @@ def test_shared_client_is_reused_and_recreated_after_reset():
     http.set_client(None)
 
 
-# ---------------- hành chính / định vị ----------------
 def test_admin_lookup_scopes_and_swallows_errors(be):
     assert [r["id"] for r in ht.admin_lookup("district", "Quận 7", city_id=79)] == [778]
     assert be.calls[-1][2] == {"search": "Quận 7", "city_id": "79"}
@@ -102,12 +100,11 @@ def test_admin_lookup_scopes_and_swallows_errors(be):
 
 def test_geocode_point_success_key_variants_and_not_found(be):
     assert ht.geocode_point("UIT") == {"lat": 10.87, "lng": 106.8}
-    assert ht.geocode_point("ĐH Bách Khoa, Hà Nội") == {"lat": 21.005, "lng": 105.843}           # backend trả 'lng' thay vì 'lon'
+    assert ht.geocode_point("ĐH Bách Khoa, Hà Nội") == {"lat": 21.005, "lng": 105.843}
     assert ht.geocode_point("không có chỗ này") is None and ht.geocode_point("  ") is None
     assert not hasattr(ht, "expand_location_with_llm")
 
 
-# ---------------- tìm phòng ----------------
 def test_search_rooms_api_builds_body_and_normalizes(be):
     be.rooms = [{"listing": {"id": "x"}}]
     r = ht.search_rooms_api({"query": "phòng", "lat": 10.87, "lng": 106.8, "city_id": 79, "district_id": 5, "room_type": RoomType.STUDIO,
@@ -116,7 +113,7 @@ def test_search_rooms_api_builds_body_and_normalizes(be):
     body = be.calls[-1][3]
     assert be.calls[-1][0] == "POST" and body == {"query": "phòng", "limit": 50, "lat": 10.87, "lng": 106.8, "room_type": "STUDIO",
                                                   "max_price": 3_000_000, "amenities": ["aircon", "mezzanine"], "weights": {"price": 0.5}}
-    assert "city_id" not in body and "district_id" not in body                                       # có toạ độ -> bỏ ID hành chính
+    assert "city_id" not in body and "district_id" not in body
 
     ht.search_rooms_api({"query": "phòng giá rẻ", "prefer_cheapest": True, "include_amenity_overall": True})
     assert be.calls[-1][3]["prefer_cheapest"] is True
@@ -126,7 +123,7 @@ def test_search_rooms_api_builds_body_and_normalizes(be):
 def test_search_rooms_api_admin_ids_when_no_coordinates_and_limit_floor(be):
     ht.search_rooms_api({"query": "q", "city_id": 79, "district_id": 5, "ward_id": 7, "limit": 0})
     body = be.calls[-1][3]
-    assert (body["city_id"], body["district_id"], body["ward_id"], body["limit"]) == (79, 5, 7, 5)       # limit=0 -> mặc định 5
+    assert (body["city_id"], body["district_id"], body["ward_id"], body["limit"]) == (79, 5, 7, 5)
     assert "lat" not in body and "amenities" not in body and "weights" not in body
 
 
@@ -146,7 +143,6 @@ def test_search_rooms_api_backend_error_and_tool_wrapper(be):
     assert out["ok"] and out["data"][0]["listing"]["id"] == "y" and be.calls[-1][3]["amenities"] == ["aircon"]
 
 
-# ---------------- chi tiết / giá thị trường ----------------
 def test_listing_detail_validates_id_before_any_request(be):
     for bad in ("../admin", "a/b", "x" * 65, "", "id có dấu cách", "a?b=1"):
         assert json.loads(ht.get_listing_detail.invoke({"listing_id": bad}))["ok"] is False
@@ -166,7 +162,6 @@ def test_price_stats_never_guess_city(be):
     assert grounding.backend_market_fetcher(city_id=79, district_id=None, room_type_id=None)["average_price_vnd"] == 3_200_000
 
 
-# ---------------- kỹ năng ----------------
 @pytest.fixture
 def skill_dir(tmp_path, monkeypatch):
     d = tmp_path / "skills" / "rental-contract-advisor"
@@ -184,7 +179,7 @@ def test_consult_skill_reads_by_slug_only(skill_dir):
     assert r["ok"] and "Nội dung chính" in r["instructions"] and r["references"] == {"coc.md": "Quy định về cọc"} and r["skill_name"] == "rental-contract-advisor"
     for bad in ("../../etc/passwd", "nope", "", "Rental-Contract-Advisor/../x"):
         assert ht.consult_skill(bad)["ok"] is False
-    assert ht.consult_skill("RENTAL-CONTRACT-ADVISOR")["ok"]                                         # slug không phân biệt hoa/thường
+    assert ht.consult_skill("RENTAL-CONTRACT-ADVISOR")["ok"]
 
 
 def test_skill_tools_do_not_leak_server_paths(skill_dir):
@@ -193,7 +188,6 @@ def test_skill_tools_do_not_leak_server_paths(skill_dir):
     assert "Nội dung chính" in json.loads(ht.consult_housing_skill.invoke({"skill_name": "rental-contract-advisor"}))["instructions"]
 
 
-# ---------------- tích hợp: graph chạy qua hàm tool thật + backend giả ----------------
 def _deps(llm):
     from graph import Deps
     from core.session_store import SessionStore
@@ -217,7 +211,7 @@ def test_graph_end_to_end_through_real_tool_functions(be):
     body = [c for c in be.calls if c[0] == "POST"][-1][3]
     assert [x.id for x in r.rooms] == ["nhatot_1", "nhatot_2"] and r.grounding_report.is_grounded
     assert body["lat"] == 10.87 and body["lng"] == 106.8 and body["amenities"] == ["aircon"] and "district_id" not in body
-    r2 = run_turn(g, "đổi sang Dĩ An", session_id="s2")                                               # hành chính: tra ID qua backend giả, không geocode
+    r2 = run_turn(g, "đổi sang Dĩ An", session_id="s2")
     body2 = [c for c in be.calls if c[0] == "POST"][-1][3]
     assert (body2["city_id"], body2["district_id"]) == (74, 724) and "lat" not in body2 and len(r2.rooms) == 2
 
@@ -278,8 +272,8 @@ def test_geocode_point_forwards_ambiguous_and_handles_5xx():
                     "data": {
                         "ambiguous": True,
                         "candidates": [
-                            {"name": "Bách Khoa Q10", "lat": 10.7726, "lon": 106.6578, "formatted_address": "Quận 10, TP.HCM", "provider": "Nominatim OSM"},
-                            {"name": "Bách Khoa Thủ Đức", "lat": 10.8805, "lon": 106.8063, "formatted_address": "Thủ Đức, TP.HCM", "provider": "Nominatim OSM"},
+                            {"name": "Bách Khoa Q10", "lat": 10.7726, "lon": 106.6578, "formatted_address": "Quận 10, TP.HCM", "provider": "GooglePlaces"},
+                            {"name": "Bách Khoa Thủ Đức", "lat": 10.8805, "lon": 106.8063, "formatted_address": "Thủ Đức, TP.HCM", "provider": "GooglePlaces"},
                         ],
                     },
                 },

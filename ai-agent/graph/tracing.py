@@ -370,7 +370,6 @@ def reset_trace_store(token: contextvars.Token[Optional[TraceStore]]) -> None:
     try:
         _ACTIVE_TRACE_STORE.reset(token)
     except ValueError:
-        # Starlette StreamingResponse chạy sync generator qua threadpool có thể khác ContextVar Context giữa các lần next()
         _ACTIVE_TRACE_STORE.set(None)
 
 

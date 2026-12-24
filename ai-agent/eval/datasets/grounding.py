@@ -15,17 +15,17 @@ def fmt_triệu(v: float) -> str:
     return f"{v / 1e6:.2f}".rstrip("0").rstrip(".") + " triệu"
 
 
-def fmt_tr(v: float) -> str:                       # 2tr85
+def fmt_tr(v: float) -> str:
     m = v / 1e6
     whole, frac = int(m), round(m - int(m), 2)
     return f"{whole}tr" + (f"{round(frac * 100):02d}".rstrip("0") if frac else "")
 
 
-def fmt_dot_d(v: float) -> str:                    # 2.850.000đ
+def fmt_dot_d(v: float) -> str:
     return f"{int(v):,}".replace(",", ".") + "đ"
 
 
-def fmt_k(v: float) -> str:                        # 2850k
+def fmt_k(v: float) -> str:
     return f"{int(round(v / 1000))}k"
 
 
@@ -41,18 +41,18 @@ DISTANCES = [120, 250, 450, 800, 1200, 2500, 4000]
 
 @dataclass
 class GroundingCase:
-    label: str                    # "clean" | "hallucinated"
-    mutation: Optional[str]       # None cho câu sạch
+    label: str
+    mutation: Optional[str]
     rooms: list[RoomItem]
     pref: UserPreferenceState
     answer: str
     evidence: list[str] = field(default_factory=list)
-    clean_kind: str = "plain"     # plain | with_tool
+    clean_kind: str = "plain"
 
 
 def _rooms(rng: random.Random) -> list[RoomItem]:
     n = rng.randint(2, 4)
-    prices = rng.sample(range(30, 121), n)                                  # 1.5M .. 6M, bước 50k
+    prices = rng.sample(range(30, 121), n)
     areas = rng.sample(range(12, 46), n)
     dists = rng.sample(DISTANCES, n)
     out = []
@@ -113,21 +113,21 @@ def generate(seed: int = 7, n_clean: int = 120, n_per_mutation: int = 60) -> lis
         pr = [r.priceNum for r in rooms]
         return pr + [abs(a - b) for i, a in enumerate(pr) for b in pr[i + 1:]] + [pref.max_price or 0]
 
-    for fmt in PRICE_FORMATS:                                                # giá sai, theo từng cách viết
+    for fmt in PRICE_FORMATS:
         for _ in range(n_per_mutation):
             rooms, pref, pf, af, dep, ev = base(price_fmt=fmt)
             wrong = _far(rng, refs_of(rooms, pref), 1_000_000, 8_000_000, 50_000, 400_000)
             ans = _answer(rng, rooms, pf, af, dep, price_override={rng.randrange(min(3, len(rooms))): wrong})
             cases.append(GroundingCase("hallucinated", f"price_wrong/{fmt}", rooms, pref, ans, ev))
 
-    for _ in range(n_per_mutation):                                          # diện tích sai
+    for _ in range(n_per_mutation):
         rooms, pref, pf, af, dep, ev = base()
         areas = [r.area_m2 for r in rooms]
         diffs = [abs(a - b) for i, a in enumerate(areas) for b in areas[i + 1:]]
         wrong = _far(rng, areas + diffs, 10, 80, 1, 3.0)
         cases.append(GroundingCase("hallucinated", "area_wrong", rooms, pref, _answer(rng, rooms, pf, af, dep, area_override={0: wrong}), ev))
 
-    for _ in range(n_per_mutation):                                          # khoảng cách sai: khác MỌI khoảng cách có trong dữ liệu
+    for _ in range(n_per_mutation):
         rooms, pref, pf, af, dep, ev = base()
         known = [m for m in DISTANCES if fmt_dist(m, "m" if m < 1000 else "km") in {r.distance for r in rooms}]
         far = [d for d in DISTANCES if all(abs(d - k) > max(60.0, 0.4 * k, 0.4 * d) for k in known)]
@@ -136,12 +136,12 @@ def generate(seed: int = 7, n_clean: int = 120, n_per_mutation: int = 60) -> lis
         cases.append(GroundingCase("hallucinated", "distance_wrong", rooms, pref,
                                    _answer(rng, rooms, pf, af, dep, dist_override={rng.randrange(min(3, len(rooms))): shown}), ev))
 
-    for _ in range(n_per_mutation):                                          # mã phòng bịa
+    for _ in range(n_per_mutation):
         rooms, pref, pf, af, dep, ev = base()
         fake = f"nhatot_{rng.randint(10**8, 10**9 - 1)}"
         cases.append(GroundingCase("hallucinated", "id_fake", rooms, pref, _answer(rng, rooms, pf, af, dep) + f"\nXem thêm phòng {fake} nhé.", ev))
 
-    for _ in range(n_per_mutation):                                          # số tiền (cọc) không có căn cứ
+    for _ in range(n_per_mutation):
         rooms, pref, pf, af, dep, ev = base()
         wrong = _far(rng, refs_of(rooms, pref), 1_000_000, 9_000_000, 500_000, 400_000)
         cases.append(GroundingCase("hallucinated", "unsupported_deposit", rooms, pref,

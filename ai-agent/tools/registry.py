@@ -15,22 +15,18 @@ from tools.housing_tools import (
     search_rooms,
 )
 
-# 1. Phân vùng công cụ tìm kiếm và định vị (Dành cho retrieval_node)
 RETRIEVAL_TOOLS: List[BaseTool] = [
     search_rooms,
 ]
 
-# 2. Phân vùng công cụ phân tích sâu thông tin phòng (Dành cho decision_node)
 DETAIL_TOOLS: List[BaseTool] = [
     get_listing_detail,
 ]
 
-# 3. Phân vùng công cụ tham vấn kỹ năng & cẩm nang chuyên sâu (Dành cho advisory_node)
 ADVISORY_TOOLS: List[BaseTool] = [
     list_housing_skills,
     consult_housing_skill,
     get_market_price_stats,
 ]
 
-# Tập hợp toàn bộ công cụ của Homigo Housing Agent
 ALL_TOOLS: List[BaseTool] = RETRIEVAL_TOOLS + DETAIL_TOOLS + ADVISORY_TOOLS

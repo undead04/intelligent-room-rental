@@ -62,7 +62,18 @@ def make_formatter_node(deps: Deps):
         elif need_clarify:
             follow_up = list(state.get("follow_up_questions") or [])
         elif rooms:
-            follow_up = [f"Bạn có muốn xem chi tiết phòng Top 1 ({rooms[0].title[:30]}...) không?"] if rooms else []
+            follow_up = [f"Bạn có muốn xem chi tiết phòng Top 1 ({rooms[0].title[:30]}...) không?"]
+            if getattr(pref, "anchors", None) and len(pref.anchors) >= 2:
+                anchor_chips: list[str] = []
+                for r in rooms:
+                    a_name = str(getattr(r, "nearest_anchor", None) or "").strip()
+                    if a_name:
+                        chip = f"📍 Lọc riêng quanh {a_name}"
+                        if chip not in anchor_chips:
+                            anchor_chips.append(chip)
+                    if len(anchor_chips) >= 3:
+                        break
+                follow_up.extend(anchor_chips)
         else:
             follow_up = []
             report = dict(report or {})
@@ -102,7 +113,7 @@ def make_formatter_node(deps: Deps):
             total_rooms=total_rooms,
             total_pages=total_pages,
         )
-        if not blocked:     # tin nhắn bị chặn (injection...) KHÔNG được vào lịch sử, tránh đầu độc các lượt sau
+        if not blocked:
             deps.sessions.commit_turn(
                 session,
                 state.get("user_message", ""),

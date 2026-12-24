@@ -81,7 +81,7 @@ def run_scenarios(
     turns: list[dict] = []
     for sc in scenarios:
         stats = CallStats()
-        deps = count_llm_calls(make_deps(), stats)          # phiên mới cho mỗi kịch bản
+        deps = count_llm_calls(make_deps(), stats)
         for k, v in (flags or {}).items():
             setattr(deps, k, v)
         graph = build_housing_graph(deps)
@@ -91,7 +91,7 @@ def run_scenarios(
             t0 = time.perf_counter()
             try:
                 resp, error = run_turn(graph, turn.text, session_id=sid), None
-            except Exception as e:                           # một lượt lỗi không làm hỏng cả đợt đo
+            except Exception as e:
                 resp, error = None, f"{type(e).__name__}: {e}"
             dt = time.perf_counter() - t0
             calls = stats.since(mark)

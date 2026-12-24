@@ -26,7 +26,7 @@ class WardResponse(BaseModel):
 class NearbyLocationItem(BaseModel):
     id: int
     name: str
-    level: str  # "ward" hoặc "district"
+    level: str
     parent_name: str | None = None
     distance_km: float
     total_listings: int

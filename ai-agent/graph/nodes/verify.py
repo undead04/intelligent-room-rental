@@ -88,7 +88,6 @@ def make_verify_node(deps: Deps):
                 eff_intent = intent
                 eff_user_msg = user_msg
 
-        # Bổ sung ngữ cảnh thị trường/ngân sách khi kiểm tra trường hợp 0 phòng
         extra_texts = list(evidence)
         extra_amounts: list[float] = []
         market = state.get("market_context")
@@ -102,7 +101,6 @@ def make_verify_node(deps: Deps):
                 if val:
                     extra_texts.append(str(val))
 
-        # 1) Validation 3 tầng theo chi phí tăng dần (Short-circuit tại tầng lỗi đầu tiên)
         chk = verify_answer_grounding(
             final_text,
             grounding_rooms,
@@ -116,7 +114,6 @@ def make_verify_node(deps: Deps):
         issues = list(chk.issues)
         validation_errors = [err.to_dict() for err in chk.validation_errors]
 
-        # Lớp Critic LLM chỉ chạy khi toàn bộ 3 tầng code validation đã qua
         critic_res = None
         if not issues and deps.enable_critic and deps.verify_answers and grounding_rooms:
             critic_llm = deps.get_llm(temperature=LLM_NLU_TEMPERATURE)
@@ -175,7 +172,6 @@ def make_verify_node(deps: Deps):
                     "message": msg,
                 })
 
-        # Đồng bộ kết quả Critic (nếu có) trước khi trao cho DoD Verifier độc lập
         grounding_for_dod = chk
         if critic_res is not None and critic_res.unsupported_claims:
             grounding_for_dod = replace(
@@ -185,7 +181,6 @@ def make_verify_node(deps: Deps):
                 issues=issues,
             )
 
-        # 2) DoD Verifier độc lập: đọc trạng thái trực tiếp + trace bất biến (không tin tự báo)
         search_args = state.get("last_search_args") or {}
         effective_radius = (
             (search_args.get("max_distance_km") or search_args.get("radius_km"))
@@ -289,7 +284,6 @@ def make_verify_node(deps: Deps):
             )
             and not (critic_res and (critic_res.unsupported_claims or critic_res.unaddressed_questions))
         )
-        # Nếu chỉ lỗi do Tier 1/3/scope text hoặc DoD câu trả lời -> được phép retry decision_node
         has_retryable_text_issue = bool(
             [e for e in validation_errors if not str(e.get("field", "")).startswith("room[")]
         ) or bool(failure_cids - _NON_RETRYABLE_DOD_CONDS)
@@ -304,7 +298,6 @@ def make_verify_node(deps: Deps):
                 next_decision = "bypassed_unforced"
                 answer_grounded = True
             elif not has_retryable_text_issue or state_level_only or non_retryable_trace_fail:
-                # Lỗi ở tầng hệ thống/ràng buộc phòng hoặc trace: Decision retry không sửa được -> dừng & báo lỗi rõ ràng
                 next_decision = "ask_user" if state.get("admin_not_found") or state.get("location_not_found") or state.get("ambiguous_candidates") else "stop_and_report"
                 retry_notes.append(f"Verifier {next_decision}: {all_issues}")
                 if is_advisory_step:
@@ -355,7 +348,6 @@ def make_verify_node(deps: Deps):
                     next_decision = "retry"
                     answer_grounded = False
                 else:
-                    # Vượt giới hạn tự sửa -> đường thoát xác định, không bao giờ gửi lời báo thành công giả
                     fallback_used = True
                     answer_grounded = True
                     if is_advisory_step:
@@ -390,7 +382,6 @@ def make_verify_node(deps: Deps):
                         next_decision = "fallback_template"
                         update["final_text"] = template_reply(rooms, state.get("insights"))
 
-        # Ghi kết quả Verifier & quyết định tiếp theo thành một span riêng trong TraceStore
         emit_verifier_span(
             trace_store.sink(),
             verifier_output=verifier_out,
@@ -437,7 +428,6 @@ def make_verify_node(deps: Deps):
                 partials.append(step_reply)
             next_task = pending_tasks[0]
             rest_tasks = pending_tasks[1:]
-            # Khi chạy search -> followup mà search ra 0 phòng: bỏ qua followup để tránh lặp lỗi 0 phòng
             if next_task == "followup" and not rooms:
                 next_task = rest_tasks[0] if rest_tasks else None
                 rest_tasks = rest_tasks[1:] if rest_tasks else []

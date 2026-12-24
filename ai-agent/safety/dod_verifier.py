@@ -939,13 +939,22 @@ def verify_dod(
             continue
 
         if cid == "cond_max_distance":
-            ref_lat = getattr(preferences, "lat", None) if preferences else frozen_state.get("lat")
-            ref_lng = getattr(preferences, "lng", None) if preferences else frozen_state.get("lng")
-            dists = [
-                round(haversine_km(float(ref_lat), float(ref_lng), float(r.lat), float(r.lng)), 3)
-                for r in rooms
-                if ref_lat is not None and ref_lng is not None and getattr(r, "lat", None) is not None and getattr(r, "lng", None) is not None
-            ]
+            from safety.grounding import min_distance_to_pref_km
+
+            dists: list[float] = []
+            for r in rooms:
+                r_lat = getattr(r, "lat", None)
+                r_lng = getattr(r, "lng", None)
+                if r_lat is None or r_lng is None:
+                    continue
+                d_val = min_distance_to_pref_km(preferences, r_lat, r_lng)
+                if d_val is None:
+                    ref_lat = frozen_state.get("lat")
+                    ref_lng = frozen_state.get("lng")
+                    if ref_lat is not None and ref_lng is not None:
+                        d_val = haversine_km(float(ref_lat), float(ref_lng), float(r_lat), float(r_lng))
+                if d_val is not None:
+                    dists.append(round(d_val, 3))
             if not dists:
                 evaluated.append(
                     replace(cond, actual_value=None, passed=None, unverifiable_reason="Thiếu toạ độ điểm mốc hoặc toạ độ phòng để tính Haversine")

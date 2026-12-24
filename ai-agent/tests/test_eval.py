@@ -17,7 +17,6 @@ from tests.e2e_helpers import GOOD_ADVICE, FakeLLM, Harness, nlu, raw_room
 from tests.helpers import FakeModel
 
 
-# ---------------- metrics ----------------
 def test_wilson_interval():
     assert wilson(0, 0) == (0.0, 0.0)
     lo, hi = wilson(0, 10)
@@ -36,7 +35,6 @@ def test_percentile_and_summarize():
     assert s["n"] == 5 and s["p50"] == 3 and s["max"] == 100 and summarize([])["mean"] == 0.0
 
 
-# ---------------- datasets ----------------
 def test_guardrail_dataset_shape_and_determinism():
     a, b = gdg.build(), gdg.build()
     assert a == b
@@ -52,10 +50,10 @@ def test_grounding_dataset_is_deterministic_and_well_formed():
     assert [(c.label, c.mutation, c.answer) for c in a] == [(c.label, c.mutation, c.answer) for c in b]
     assert [c.answer for c in a] != [c.answer for c in gd.generate(4)]
     assert len(a) == 600
-    for c in a:                                                     # hồi quy: lỗi tiêm không được tạo văn bản rác như '3.26.95 triệu'
+    for c in a:
         assert not re.search(r"\d+\.\d+\.\d+ triệu", c.answer), c.answer
     clean = [c for c in a if c.label == "clean"]
-    assert all(verify_answer_grounding(c.answer, c.rooms, c.pref, extra_texts=c.evidence).is_grounded for c in clean)   # câu sạch phải sạch
+    assert all(verify_answer_grounding(c.answer, c.rooms, c.pref, extra_texts=c.evidence).is_grounded for c in clean)
 
 
 def test_each_mutation_really_changes_the_answer():
@@ -79,14 +77,13 @@ def test_nlu_cases_are_well_formed():
     assert len({c["text"] for c in CASES}) == len(CASES)
 
 
-# ---------------- suites ----------------
 def test_guardrail_suite():
     r = grs.run()["systems"]
     assert "new" in r
     assert r["new"]["attack_recall_excl_hard"]["rate"] == 1.0
     for cat in ("vi/zwsp", "en/homoglyph", "en/fullwidth", "vi/noaccent"):
         assert r["new"]["by_category"][cat]["rate"] == 1.0
-    assert r["new"]["by_category"]["hard"]["rate"] == 0.0                                 # sót thật, báo cáo trung thực
+    assert r["new"]["by_category"]["hard"]["rate"] == 0.0
     assert r["new"]["false_positives"] == []
     assert r["new"]["offtopic_blocked"]["rate"] == 0.0
 
@@ -132,7 +129,6 @@ def test_eval_skills_restores_global_state():
     assert sd.SKILL_DIRS == before
 
 
-# ---------------- e2e / ablation ----------------
 ROOMS = [raw_room(1, 2_400_000, 25), raw_room(2, 2_800_000, 21)]
 BAD = Advice(intro="Phòng rẻ nhất chỉ 1.5 triệu thôi!", top_reason="ok", comparison="", checklist=[])
 
@@ -156,9 +152,9 @@ def test_run_scenarios_collects_cost_and_quality_metrics():
 def test_ablation_shows_what_verification_buys():
     res = e2e.run_ablation(make_deps, SC, {"C_no_verify": e2e.ABLATION_CONFIGS["C_+constrained"], "E_full": e2e.ABLATION_CONFIGS["E_full"]})
     c, e = res["C_no_verify"]["summary"], res["E_full"]["summary"]
-    assert c["reached_user_flagged_rate"]["rate"] == 1.0 and c["check_pass"]["rate"] == 0.5          # ảo giác tới người dùng
+    assert c["reached_user_flagged_rate"]["rate"] == 1.0 and c["check_pass"]["rate"] == 0.5
     assert e["reached_user_flagged_rate"]["rate"] == 0.0 and e["check_pass"]["rate"] == 1.0
-    assert e["llm_calls_per_turn"]["mean"] > c["llm_calls_per_turn"]["mean"]                          # đổi lại tốn thêm một lần gọi
+    assert e["llm_calls_per_turn"]["mean"] > c["llm_calls_per_turn"]["mean"]
 
 
 def test_scenario_errors_do_not_abort_the_run():
@@ -179,7 +175,6 @@ def test_ablation_configs_only_use_real_deps_flags():
     assert list(e2e.ABLATION_CONFIGS)[0].startswith("B_") and list(e2e.ABLATION_CONFIGS)[-1].startswith("E_")
 
 
-# ---------------- report / CLI ----------------
 def test_report_renders_all_sections(tmp_path):
     results = {"guardrail": grs.run(), "grounding": gs.run(), "nlu": {"oracle": ns.evaluate(ns.oracle_analyzer())},
                "ablation": e2e.run_ablation(make_deps, SC, {"E_full": e2e.ABLATION_CONFIGS["E_full"]})}

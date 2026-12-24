@@ -45,7 +45,6 @@ _FACTOR_TAGS = {
     "semantic": "Khớp mô tả",
 }
 
-# concept_scores của backend là điểm ML (suy đoán) -> KHÔNG coi là sự thật đã xác thực
 _CONCEPT_TAGS = {
     "aircon": "Có máy lạnh",
     "mezzanine": "Có gác lửng",
@@ -90,6 +89,14 @@ def _room_type_from_listing(obj: Any) -> Optional[RoomType]:
     return normalize_room_type(obj)
 
 
+class AnchorPoint(BaseModel):
+    """Tọa độ một điểm mốc (vd: ga Metro) phục vụ tìm kiếm đa điểm."""
+
+    name: str = Field(..., min_length=1, description="Tên điểm mốc/nhà ga")
+    lat: float = Field(..., description="Vĩ độ điểm mốc")
+    lng: float = Field(..., description="Kinh độ điểm mốc")
+
+
 class RoomItem(BaseModel):
     """Thông tin 1 phòng trọ chuẩn hoá trả về cho Frontend hiển thị trên Danh sách và Bản đồ.
 
@@ -113,6 +120,7 @@ class RoomItem(BaseModel):
     room_type: Optional[RoomType] = Field(None, description="Loại phòng (None nếu backend không cho biết)")
     address: str = Field("", description="Địa chỉ phòng (rỗng nếu backend không có)")
     distance: str = Field("", description="Khoảng cách tới điểm tìm kiếm (rỗng nếu không xác định được)")
+    nearest_anchor: Optional[str] = Field(None, description="Tên điểm mốc gần nhất trong tìm kiếm đa điểm (vd: 'Ga Thủ Đức')")
     photoCount: int = Field(0, description="Số lượng ảnh")
     image: str = Field("", description="URL ảnh đại diện")
     tags: list[str] = Field(default_factory=list, description="Thẻ đã xác thực (diện tích, loại phòng, yếu tố rerank)")
@@ -146,6 +154,7 @@ class RoomItem(BaseModel):
         rank: int = 1,
         target_lat: Optional[float] = None,
         target_lng: Optional[float] = None,
+        target_anchors: Optional[Sequence[Any]] = None,
     ) -> "RoomItem":
         """Chuyển đổi từ VectorSearchResult của Backend sang RoomItem của Agent."""
         listing = item.get("listing") if isinstance(item.get("listing"), dict) else item
@@ -188,15 +197,43 @@ class RoomItem(BaseModel):
             photo_count = 1 if main_image else 0
 
         room_lat, room_lng = listing.get("lat"), listing.get("lng")
-        dist_val = listing.get("distance_km") or listing.get("distance")
-        if (
-            not isinstance(dist_val, (int, float))
-            and None not in (room_lat, room_lng, target_lat, target_lng)
-        ):
-            try:
-                dist_val = haversine_km(room_lat, room_lng, target_lat, target_lng)
-            except (TypeError, ValueError):
-                dist_val = None
+        nearest_anchor_raw = (
+            item.get("nearest_anchor")
+            or listing.get("nearest_anchor")
+            or explain.get("nearest_anchor")
+        )
+        nearest_anchor = str(nearest_anchor_raw).strip() if nearest_anchor_raw else None
+        dist_val = (
+            item.get("distance_km")
+            if item.get("distance_km") is not None
+            else (listing.get("distance_km") or listing.get("distance"))
+        )
+        if not isinstance(dist_val, (int, float)) and room_lat is not None and room_lng is not None:
+            if target_anchors:
+                best_d: Optional[float] = None
+                best_name: Optional[str] = None
+                for anchor in target_anchors:
+                    a_lat = anchor.get("lat") if isinstance(anchor, dict) else getattr(anchor, "lat", None)
+                    a_lng = anchor.get("lng") if isinstance(anchor, dict) else getattr(anchor, "lng", None)
+                    a_name = anchor.get("name") if isinstance(anchor, dict) else getattr(anchor, "name", None)
+                    if a_lat is None or a_lng is None:
+                        continue
+                    try:
+                        d_cand = haversine_km(room_lat, room_lng, float(a_lat), float(a_lng))
+                    except (TypeError, ValueError):
+                        continue
+                    if best_d is None or d_cand < best_d:
+                        best_d = d_cand
+                        best_name = str(a_name).strip() if a_name else None
+                if best_d is not None:
+                    dist_val = best_d
+                    if not nearest_anchor and best_name:
+                        nearest_anchor = best_name
+            elif target_lat is not None and target_lng is not None:
+                try:
+                    dist_val = haversine_km(room_lat, room_lng, target_lat, target_lng)
+                except (TypeError, ValueError):
+                    dist_val = None
 
         if isinstance(dist_val, (int, float)):
             if dist_val < 1.0:
@@ -206,7 +243,7 @@ class RoomItem(BaseModel):
         elif isinstance(dist_val, str) and dist_val.strip():
             dist_str = dist_val.strip().lstrip("~").strip()
         else:
-            dist_str = ""  # không bịa: để UI tự xử lý
+            dist_str = ""
 
         resolved_rt = _room_type_from_listing(room_type_obj)
         if resolved_rt is None and listing.get("room_type_id") is not None:
@@ -253,6 +290,7 @@ class RoomItem(BaseModel):
             room_type=resolved_rt,
             address=listing.get("address_raw") or "",
             distance=dist_str,
+            nearest_anchor=nearest_anchor,
             photoCount=photo_count,
             image=main_image or "/property-placeholder.svg",
             tags=tags,
@@ -302,7 +340,7 @@ class DecisionInsight(BaseModel):
     )
 
 
-_LOCATION_KEYS = ("lat", "lng", "city_id", "district_id", "ward_id")
+_LOCATION_KEYS = ("lat", "lng", "city_id", "district_id", "ward_id", "anchors")
 
 
 class UserPreferenceState(BaseModel):
@@ -323,6 +361,7 @@ class UserPreferenceState(BaseModel):
     )
     lat: Optional[float] = Field(None, description="Vĩ độ mục tiêu")
     lng: Optional[float] = Field(None, description="Kinh độ mục tiêu")
+    anchors: list[AnchorPoint] = Field(default_factory=list, description="Danh sách nhiều điểm mốc cho tìm kiếm đa điểm")
     city_id: Optional[int] = Field(None, description="ID Tỉnh/Thành phố")
     district_id: Optional[int] = Field(None, description="ID Quận/Huyện")
     ward_id: Optional[int] = Field(None, description="ID Phường/Xã")
@@ -343,7 +382,6 @@ class UserPreferenceState(BaseModel):
     preferred_amenities: list[Amenity] = Field(default_factory=list, description="Tiện ích ƯU TIÊN mềm (có càng tốt)")
     special_requirements: list[str] = Field(default_factory=list, description="Nhu cầu mềm (yên tĩnh, rộng rãi...)")
 
-    # -- chuẩn hoá khi gán ---------------------------------------------------
     @field_validator("location_text", mode="before")
     @classmethod
     def _clean_location(cls, v: Any) -> Optional[str]:
@@ -364,18 +402,16 @@ class UserPreferenceState(BaseModel):
     def _clean_amenities(cls, v: Any) -> list[Amenity]:
         return normalize_amenities(v)
 
-    # -- thuộc tính suy ra ---------------------------------------------------
     @property
     def has_point(self) -> bool:
-        """Có toạ độ điểm mốc (đo được khoảng cách)."""
-        return self.lat is not None and self.lng is not None
+        """Có toạ độ điểm mốc (đơn điểm hoặc đa điểm, đo được khoảng cách)."""
+        return (self.lat is not None and self.lng is not None) or bool(self.anchors)
 
     @property
     def has_admin(self) -> bool:
         """Có ID hành chính (tỉnh/quận/phường)."""
         return any(x is not None for x in (self.city_id, self.district_id, self.ward_id))
 
-    # -- thao tác có bất biến ------------------------------------------------
     def set_location(self, text: Optional[str], kind: Optional[str] = None, **resolved: Any) -> None:
         """Đổi vị trí => xoá MỌI thứ cũ liên quan vị trí, chỉ giữ giá trị truyền vào.
 
@@ -387,7 +423,10 @@ class UserPreferenceState(BaseModel):
         self.location_text = text
         self.location_kind = kind if text else None
         for k in _LOCATION_KEYS:
-            setattr(self, k, resolved.get(k))
+            if k == "anchors":
+                setattr(self, k, list(resolved.get("anchors") or []))
+            else:
+                setattr(self, k, resolved.get(k))
 
     def clear_location(self) -> None:
         self.set_location(None)
@@ -395,7 +434,14 @@ class UserPreferenceState(BaseModel):
     def to_context_string(self) -> str:
         parts = []
         if self.location_text:
-            coords = f" (Toạ độ: {self.lat:.4f}, {self.lng:.4f})" if self.has_point else ""
+            if self.anchors:
+                sample_names = ", ".join(a.name for a in self.anchors[:4])
+                suffix = "..." if len(self.anchors) > 4 else ""
+                coords = f" (Đa điểm quanh {len(self.anchors)} mốc: {sample_names}{suffix})"
+            elif self.lat is not None and self.lng is not None:
+                coords = f" (Toạ độ: {self.lat:.4f}, {self.lng:.4f})"
+            else:
+                coords = ""
             parts.append(f"- Vị trí mục tiêu: {self.location_text}{coords}")
         if self.max_distance_km:
             parts.append(f"- Bán kính tối đa: {self.max_distance_km:g} km")
@@ -457,7 +503,6 @@ class GroundingReport(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    # --- Kiểm định tầng Câu trả lời (Answer Grounding) ---
     is_grounded: Optional[bool] = Field(
         None,
         description="True nếu câu trả lời hoàn toàn xác thực (không bị ảo giác về giá, mã phòng, thông số) hoặc đã fallback an toàn",
@@ -475,13 +520,11 @@ class GroundingReport(BaseModel):
         description="Số lượng thực thể số liệu đã được xác minh thành công khớp với bằng chứng thực tế",
     )
 
-    # --- Kiểm định tầng Context (Context Grounding) ---
     context_grounded: Optional[bool] = Field(
         None,
         description="True nếu tập ngữ cảnh phòng tìm kiếm được thỏa mãn các ràng buộc cứng của người dùng",
     )
 
-    # --- Cơ chế tự sửa sai (Self-Correction Retry Loop) & Fallback ---
     answer_retries: Optional[int] = Field(
         None,
         description="Số lần đã bắt LLM viết lại câu trả lời (Self-Correction) do phát hiện ảo giác dữ liệu",
@@ -499,13 +542,11 @@ class GroundingReport(BaseModel):
         description="True nếu LLM đã vượt quá số lần retry cho phép và hệ thống buộc phải dùng văn bản mẫu (code template) để đảm bảo an toàn tuyệt đối",
     )
 
-    # --- Cấu hình đo lường & Thí nghiệm (Ablation Study) ---
     enforced: Optional[bool] = Field(
         None,
         description="Cờ thực thi: True = bắt buộc retry/fallback khi có lỗi; False = chế độ ablation chỉ đo đạc tỷ lệ lỗi mà không ngắt luồng",
     )
 
-    # --- DoD Verifier & Validation 3 tầng ---
     failed_tier: Optional[Literal["schema_format", "business_rule", "external_cross_check"]] = Field(
         None,
         description="Tầng kiểm định đầu tiên bị lỗi (short-circuit): schema_format -> business_rule -> external_cross_check",

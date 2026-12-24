@@ -35,7 +35,6 @@ def db_session():
 @pytest.fixture(scope="module")
 def setup_lifecycle_data(db_session):
     """Tạo dữ liệu thử nghiệm có cả tin active và tin expired trong DB."""
-    # Dọn dẹp dữ liệu test cũ nếu còn sót lại từ lần chạy trước
     active_id = "test_lifecycle_active_9999"
     expired_id = "test_lifecycle_expired_8888"
     db_session.query(ListingEmbedding).filter(ListingEmbedding.listing_id.in_([active_id, expired_id])).delete(synchronize_session=False)
@@ -48,12 +47,10 @@ def setup_lifecycle_data(db_session):
         db_session.delete(d)
     db_session.commit()
 
-    # Lấy city có sẵn (ưu tiên TP Hồ Chí Minh)
     city = db_session.query(City).filter(City.name.ilike("%Hồ Chí Minh%")).first()
     if not city:
         city = db_session.query(City).first()
 
-    # Tạo district và ward RIÊNG BIỆT cho bài test để cô lập hoàn toàn với dữ liệu production
     test_dist = District(city_id=city.id, name="__TEST_LIFECYCLE_DISTRICT__")
     db_session.add(test_dist)
     db_session.flush()
@@ -70,7 +67,6 @@ def setup_lifecycle_data(db_session):
     active_addr = f"123 Lê Lợi, {test_ward.name}, {test_dist.name}"
     expired_addr = f"456 Hai Bà Trưng, {test_ward.name}, {test_dist.name}"
 
-    # Tạo tin active
     active_listing = Listing(
         id=active_id,
         title="Phòng trọ cao cấp test active",
@@ -87,7 +83,6 @@ def setup_lifecycle_data(db_session):
         last_checked_at=datetime.now(),
     )
 
-    # Tạo tin expired
     expired_listing = Listing(
         id=expired_id,
         title="Phòng trọ giá rẻ test expired",
@@ -107,7 +102,6 @@ def setup_lifecycle_data(db_session):
     db_session.add_all([active_listing, expired_listing])
     db_session.commit()
 
-    # Thêm dummy embedding vector 768 chiều cho cả 2
     dummy_vec = [0.01] * 768
     emb1 = ListingEmbedding(listing_id=active_id, model_name="intfloat/multilingual-e5-base", dimension=768, vector=dummy_vec)
     emb2 = ListingEmbedding(listing_id=expired_id, model_name="intfloat/multilingual-e5-base", dimension=768, vector=dummy_vec)
@@ -124,17 +118,12 @@ def setup_lifecycle_data(db_session):
         "expired_address_raw": expired_addr,
     }
 
-    # Cleanup sau khi test
     db_session.query(ListingEmbedding).filter(ListingEmbedding.listing_id.in_([active_id, expired_id])).delete(synchronize_session=False)
     db_session.query(Listing).filter(Listing.id.in_([active_id, expired_id])).delete(synchronize_session=False)
     db_session.delete(test_ward)
     db_session.delete(test_dist)
     db_session.commit()
 
-
-# ==============================================================================
-# NHÓM 1: HAPPY PATH (DỮ LIỆU HỢP LỆ & LOẠI TRỪ TIN EXPIRED KHỎI SEARCH/STATS)
-# ==============================================================================
 
 def test_search_excludes_expired_listings(db_session, setup_lifecycle_data):
     """Nhóm 1: Xác minh bộ lọc tìm kiếm thường (Search) chỉ trả về tin active, loại trừ hoàn toàn tin expired."""
@@ -204,14 +193,10 @@ def test_price_aggregates_and_stats_excludes_expired_listings(db_session, setup_
         room_type_id=None,
     )
 
-    # Thống kê chung
     assert stats_res.price_stats_general is not None
-    # Nếu tin expired (giá 3.000.000) bị lọt vào, minimum_price sẽ là 3.000.000.
-    # Nhưng vì chỉ tính tin active (giá 4.500.000), minimum_price phải >= 4.500.000
     if stats_res.price_stats_general.minimum_price_vnd is not None:
         assert stats_res.price_stats_general.minimum_price_vnd >= 4500000.0, "Tin expired giá 3tr không được làm giảm minimum_price"
 
-    # Thống kê theo khu vực (phường)
     if stats_res.price_stats_by_area:
         for area_stat in stats_res.price_stats_by_area:
             if area_stat.area_id == setup_lifecycle_data["ward_id"]:
@@ -229,7 +214,6 @@ def test_get_by_id_returns_expired_listing_with_notice(db_session, setup_lifecyc
     assert listing_orm.is_active is False
     assert listing_orm.status == "expired_or_deleted"
 
-    # Chuyển đổi sang Pydantic DTO
     detail_dto = ListingDetailResponse.model_validate(listing_orm)
     assert detail_dto.is_active is False
     assert detail_dto.is_expired is True
@@ -252,10 +236,6 @@ def test_get_by_id_for_active_listing_has_no_expired_notice(db_session, setup_li
     assert detail_dto.status_notice is None
 
 
-# ==============================================================================
-# NHÓM 2: BOUNDARY & EDGE CASES (DỮ LIỆU BIÊN & BẨN)
-# ==============================================================================
-
 def test_get_by_id_non_existent_returns_none(db_session):
     """Nhóm 2: Boundary - Truy vấn ID không tồn tại ở Repository trả về None."""
     repo = ListingRepository(db_session)
@@ -276,7 +256,6 @@ def test_http_get_by_id_non_existent_returns_404():
 
 def test_schema_edge_cases_null_timestamp_and_unusual_status():
     """Nhóm 2: Edge Cases - Xử lý an toàn khi last_checked_at=None, status lạ hoặc chữ hoa."""
-    # 1. last_checked_at là None
     dto1 = ListingDetailResponse(
         id="test_dto_null_checked",
         title="Phòng trọ test null checked",
@@ -288,18 +267,15 @@ def test_schema_edge_cases_null_timestamp_and_unusual_status():
     assert dto1.is_expired is False
     assert dto1.status_notice is None
 
-    # 2. status lạ e.g. "under_review" khi is_active=True
     dto2 = ListingDetailResponse(
         id="test_dto_under_review",
         title="Phòng trọ đang duyệt",
         is_active=True,
         status="under_review",
     )
-    # Vì status != "active" nên compute_expiry_notice tự động đánh dấu is_expired = True
     assert dto2.is_expired is True
     assert dto2.status_notice is not None
 
-    # 3. status rỗng và is_active=False
     dto3 = ListingDetailResponse(
         id="test_dto_empty_status",
         title="Phòng trọ status rỗng",
@@ -309,7 +285,6 @@ def test_schema_edge_cases_null_timestamp_and_unusual_status():
     assert dto3.is_expired is True
     assert dto3.status_notice is not None
 
-    # 4. status chữ hoa "ACTIVE" với is_active=True
     dto4 = ListingDetailResponse(
         id="test_dto_caps_status",
         title="Phòng trọ chữ hoa",
@@ -341,10 +316,6 @@ def test_boundary_whitespace_search_query(db_session, setup_lifecycle_data):
     assert isinstance(results, list)
 
 
-# ==============================================================================
-# NHÓM 3: STATE MUTATION & RACE CONDITION (TÍNH TOÀN VẸN & BẤT BIẾN)
-# ==============================================================================
-
 def test_state_mutation_isolation_does_not_affect_active_listings(db_session, setup_lifecycle_data):
     """Nhóm 3: State Mutation - Thay đổi trạng thái tin expired không ảnh hưởng tới các tin active khác."""
     active_id = setup_lifecycle_data["active_id"]
@@ -352,17 +323,14 @@ def test_state_mutation_isolation_does_not_affect_active_listings(db_session, se
 
     repo = ListingRepository(db_session)
 
-    # Lấy đối tượng active trước
     active_before = repo.get_by_id(active_id)
     assert active_before.is_active is True
 
-    # Cập nhật status của tin expired
     expired_orm = repo.get_by_id(expired_id)
     expired_orm.status = "expired_or_deleted"
     expired_orm.is_active = False
     db_session.commit()
 
-    # Kiểm tra lại tin active: TUYỆT ĐỐI không bị đổi
     db_session.expire_all()
     active_after = repo.get_by_id(active_id)
     assert active_after.is_active is True
@@ -383,16 +351,11 @@ def test_immutability_core_fields_intact(db_session, setup_lifecycle_data):
     assert listing.address_raw == setup_lifecycle_data["expired_address_raw"]
 
 
-# ==============================================================================
-# NHÓM 4: PERSISTENCE TEST (LƯU TRỮ VÀ NẠP LẠI TỪ DB THẬT)
-# ==============================================================================
-
 def test_persistence_with_fresh_db_session(setup_lifecycle_data):
     """Nhóm 4: Persistence Test - Đóng session cũ, mở session mới hoàn toàn để xác minh dữ liệu đã persist."""
     expired_id = setup_lifecycle_data["expired_id"]
     active_id = setup_lifecycle_data["active_id"]
 
-    # Mở một session DB hoàn toàn mới
     fresh_session = SessionLocal()
     try:
         fresh_repo = ListingRepository(fresh_session)
@@ -426,7 +389,6 @@ def test_http_api_endpoints_for_lifecycle(setup_lifecycle_data):
     cid = setup_lifecycle_data["city_id"]
     did = setup_lifecycle_data["district_id"]
 
-    # 1. Search endpoint
     res_search = client.get(f"/api/v1/listings/?search=test&city_id={cid}&district_id={did}")
     assert res_search.status_code == 200
     search_data = res_search.json().get("data", [])
@@ -434,7 +396,6 @@ def test_http_api_endpoints_for_lifecycle(setup_lifecycle_data):
     assert active_id in returned_ids
     assert expired_id not in returned_ids
 
-    # 2. Expired detail endpoint
     res_expired = client.get(f"/api/v1/listings/{expired_id}")
     assert res_expired.status_code == 200
     expired_dto = res_expired.json().get("data", {})
@@ -443,7 +404,6 @@ def test_http_api_endpoints_for_lifecycle(setup_lifecycle_data):
     assert expired_dto.get("is_expired") is True
     assert "hết hạn" in expired_dto.get("status_notice", "").lower()
 
-    # 3. Active detail endpoint
     res_active = client.get(f"/api/v1/listings/{active_id}")
     assert res_active.status_code == 200
     active_dto = res_active.json().get("data", {})

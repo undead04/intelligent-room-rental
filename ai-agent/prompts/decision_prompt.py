@@ -12,9 +12,6 @@ from typing import Sequence
 
 from prompts.nlu_prompt import BASE_PROMPT
 
-# ---------------------------------------------------------------------------
-# 1. Prompt cho Constrained Advice Generation (generate_advice)
-# ---------------------------------------------------------------------------
 ADVICE_RULES = """Bạn là Cố vấn Quyết định Homigo AI, đưa ra đánh giá định tính khách quan cho người thuê phòng.
 
 QUY TẮC BẮT BUỘC:
@@ -30,9 +27,6 @@ def build_advice_prompt() -> str:
     return f"{BASE_PROMPT}\n\n{ADVICE_RULES}"
 
 
-# ---------------------------------------------------------------------------
-# 2. Prompt cho ReAct Tool-Calling Agent (hỏi tiếp & tư vấn tự do)
-# ---------------------------------------------------------------------------
 DECISION_RULES = """Bạn là Cố vấn Quyết định Homigo AI. Xử lý theo đúng ngữ cảnh:
 
 1. Sử dụng dữ liệu & công cụ:
@@ -55,9 +49,6 @@ def build_decision_prompt() -> str:
     return f"{BASE_PROMPT}\n\n{DECISION_RULES}"
 
 
-# ---------------------------------------------------------------------------
-# 3. Prompt cho Zero-Result Advice (0 kết quả khớp hoàn toàn)
-# ---------------------------------------------------------------------------
 ZERO_RESULT_RULES = """Bạn đang ở nhánh TƯ VẤN KHI CHƯA CÓ PHÒNG KHỚP 100% (0 kết quả).
 Nhiệm vụ: Đối chiếu tiêu chí người dùng, bán kính quét, `<dropped_rooms>`, số liệu thị trường và khu vực lân cận để chỉ ra đúng nguyên nhân và gợi ý hướng điều chỉnh khả thi.
 
