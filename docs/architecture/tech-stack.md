@@ -40,6 +40,9 @@ flowchart TD
 * **AI & Machine Learning:**
   * `sentence-transformers` (`intfloat/multilingual-e5-base`)
   * PyTorch
+* **Geocoding & Middleware:**
+  * Multi-Provider Geocoding (`Google Places API (New)` → `Geoapify` → `DB Listing Centroid` + SQLite WAL `backend/data/geocode_cache.sqlite` khóa `v5`, TTL 30 ngày).
+  * 3 Middlewares (`app/main.py`): `SQLInjectionMiddleware`, `RateLimitMiddleware`, `RequestLoggingMiddleware`.
 * **Kiến trúc mã nguồn:**  
   `controllers` $\rightarrow$ `services` (bao gồm `reranker.py` MCDM 5 tiêu chí) $\rightarrow$ `repositories` (Hybrid Search 70% Dense + 30% Sparse FTS) $\rightarrow$ `models` / `schemas`.
 
@@ -54,7 +57,8 @@ flowchart TD
   * `langchain`, `langchain-openai`
 * **Lưu trữ & Mạng:**
   * SQLite (`sessions.db` - lưu vết hội thoại đa phiên)
-  * HTTPX (`AsyncClient` có connection pool)
+  * HTTPX (`httpx.Client` đồng bộ dùng chung có connection pool)
+  * **OSRM Table API** (`tools/routing_service.py` — khoảng cách & thời gian đường bộ tầng 2 kèm TTL cache và fallback Haversine, bật mặc định qua `ENABLE_ROAD_DISTANCE=true`)
   * Pydantic v2, PyYAML
 * **Khởi tạo LLM & Cấu hình (Hỗ trợ BYOK Stateless):**
   * Cấu hình tập trung duy nhất tại `core/config.py` (search limits, bán kính, session limits, temperatures, retry limits, env settings, `REQUIRE_USER_API_KEY`, `GEMINI_MODEL_NAME`, `GEMINI_BASE_URL`).
@@ -70,7 +74,7 @@ flowchart TD
   * Next.js 16 (App Router, Turbopack)
   * React 19, TypeScript 5
   * Tailwind CSS v4
-  * Leaflet & React-Leaflet (Bản đồ tương tác tìm kiếm phòng)
+  * Custom SVG Radar Map (`RoomMapPanel`) & Google Maps Embed (`<iframe>` tại `LocationMap` và tab Google Map của `RoomMapPanel`)
 * **Nguyên tắc Type-safety:**
   * Định nghĩa DTO trong `src/types/dto/` khớp 1-1 với Schema của `backend` và `ai-agent`. Tuyệt đối không dùng kiểu `any` bừa bãi.
 
@@ -123,7 +127,10 @@ cd frontend; npm run dev
 # Kiểm thử Crawler & ETL
 .\crawler\.venv\Scripts\pytest.exe crawler/tests -q
 
-# Kiểm tra Type-check & Lint cho Frontend
-cd frontend; npm run lint; npx tsc --noEmit; cd ..
+# Kiểm tra Frontend Node unit tests (27 tests), Type-check & Lint
+cd frontend
+node --test src/app/tim-kiem-ai/_components/roomMapUtils.test.mjs src/app/tim-kiem-ai/_components/snapshotUtils.test.mjs src/app/tim-kiem-ai/_components/traceUtils.test.mjs src/lib/storage/favorites.test.mjs src/lib/storage/geminiKey.test.mjs src/lib/utils/amenities.test.mjs
+npm run lint; npx tsc --noEmit
+cd ..
 ```
 

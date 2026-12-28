@@ -90,13 +90,20 @@ export default function ListingPriceHeader({
           )}
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E8E4DC] text-xs font-semibold text-gray-700 shadow-2xs">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
-          <span>Đang cho thuê</span>
-        </div>
+        {isExpired ? (
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs font-semibold text-[#991B1B] shadow-2xs">
+            <span className="inline-flex rounded-full h-2 w-2 bg-red-500" />
+            <span>Đã ngừng cho thuê</span>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E8E4DC] text-xs font-semibold text-gray-700 shadow-2xs">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span>Đang cho thuê</span>
+          </div>
+        )}
       </div>
     </div>
   );

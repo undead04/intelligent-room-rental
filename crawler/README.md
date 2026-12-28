@@ -8,7 +8,7 @@
 ## 📌 1. Giới Thiệu Tổng Quan
 
 Module này đảm nhiệm toàn bộ chu trình kỹ thuật dữ liệu (Data Engineering Pipeline) cho đồ án, bao gồm:
-1. **Thu thập dữ liệu web đa nguồn** (Web Scraping) với cơ chế resume và early-stopping.
+1. **Thu thập dữ liệu web (mở rộng đa nguồn)** (Web Scraping) với cơ chế resume và early-stopping — dữ liệu thực nghiệm `15.553` tin thô hiện thu thập từ **Nhà Tốt (`nhatot`)**, kèm khung mở rộng `PhongTro123Spider` (stub) kế thừa `BaseSpider`.
 2. **Khu vực đệm dữ liệu thô hiệu năng cao** (SQLite Staging DB) với hỗ trợ kiểm tra trùng lặp `O(1)` và xử lý lũy tiến (Incremental Processing).
 3. **Trích xuất thuộc tính chuyên sâu bằng LLM** (`gemini-3.5-flash-lite`, tùy chỉnh qua `GEMINI_MODEL`) kết hợp **xác thực bằng chứng (Evidence Verification)** chống ảo giác.
 4. **Chuẩn hóa, làm sạch & làm giàu ngữ cảnh (Text Cleaner & Context Enricher)**.
@@ -116,7 +116,7 @@ crawler/
 ├── spiders/
 │   ├── base.py                  # Lớp Base Spider trừu tượng (tự động điều phối async_crawl, atomic checkpoint)
 │   ├── nhatot.py                # Crawler Chợ Tốt / Nhà Tốt API (async_crawl_regions & async_verify với asyncio.Semaphore)
-│   └── phongtro123.py           # Crawler PhongTro123
+│   └── phongtro123.py           # Khung mở rộng (stub) PhongTro123 kế thừa BaseSpider (sẵn sàng cấu hình selectors)
 ├── utils/
 │   ├── count_token.py           # Đếm token đầu vào cho LLM
 │   ├── http.py                  # Client HTTP với Retry & Exponential Backoff

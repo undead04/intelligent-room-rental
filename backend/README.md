@@ -16,7 +16,7 @@ backend/
 │   │   │   ├── listings_controller.py # /api/v1/listings (Filter, Vector Search, Price Stats)
 │   │   │   ├── location_controller.py # /api/v1/locations (Cities, Districts, Wards)
 │   │   │   ├── room_type_controller.py# /api/v1/room-types
-│   │   │   ├── geocoding_controller.py# /api/v1/geocode (Geoapify Geocoding API + SQLite Cache)
+│   │   │   ├── geocoding_controller.py# /api/v1/geocode (Google Places New -> Geoapify -> DB Centroid + SQLite Cache v5)
 │   │   │   └── health_controller.py   # /api/v1/health
 │   │   └── router.py                  # Router tổng hợp API v1
 │   ├── core/
@@ -36,7 +36,7 @@ backend/
 │   │   └── reranker.py                # MCDM Dynamic Reranking Engine (rerank, explain_match, component_influence)
 │   └── main.py                        # FastAPI App Entrypoint & Lifespan (nạp sẵn multilingual-e5-base)
 ├── migrations/                        # SQL Migrations (001_add_hnsw_and_gin_indexes.sql, 002_add_unaccent_fts.sql & run_migration.py)
-├── tests/                             # 89 Unit & Integration Tests (Embedding, MCDM Rerank, Lifecycle, Security Middleware)
+├── tests/                             # 95 Unit & Integration Tests (Embedding, MCDM Rerank, Multi-Anchor, Lifecycle, Security Middleware)
 ├── pyproject.toml / uv.lock           # Quản lý phụ thuộc uv
 ├── requirements.txt
 └── run.py                             # Script khởi chạy nhanh Uvicorn server
@@ -47,7 +47,7 @@ backend/
 ## 🧠 2. Cơ Chế Tìm Kiếm Lai (Hybrid Search) & MCDM Reranking
 
 ### 2.1. Giai đoạn 1 — Candidate Generation (`listing_repository.py` & `listing_service.py`)
-1. **Lọc ràng buộc cứng (Hard Constraints)**: Lọc theo `city_id`, `district_id`, `ward_id`, `room_type` (`IN`), `excluded_room_types` (`NOT IN`), `min_price`, `max_price`, `min_area`, `max_area`, `min_bedrooms`, `min_bathrooms`, `amenities` (AND), và lọc không gian 2 lớp (Bounding Box SQL + Exact Haversine `<= max_distance_km`).
+1. **Lọc ràng buộc cứng (Hard Constraints)**: Lọc theo `city_id`, `district_id`, `ward_id`, `room_type` (`IN`), `excluded_room_types` (`NOT IN`), `min_price`, `max_price`, `min_area`, `max_area`, `min_bedrooms`, `min_bathrooms`, `amenities` (AND), và lọc không gian 2 lớp (Bounding Box SQL + Exact Haversine `<= max_distance_km`, hỗ trợ cả điểm mốc đơn lẻ và Multi-Anchor Corridor Search qua `anchors: [{name, lat, lng}]`).
 2. **Chấm điểm Hybrid Search & RRF Multi-Source Pool**: Kết hợp độ tương đồng Cosine trên vector 768 chiều (`intfloat/multilingual-e5-base`, `alpha = 0.7`) và PostgreSQL Full-Text Search tiếng Việt không dấu (`ts_rank_cd` + `public.f_unaccent` + GIN `idx_listings_fts_unaccent`) thông qua **Reciprocal Rank Fusion (`RRF`, `k = 60`)**, hợp nhất thêm nhánh gần nhất (20%) và nhánh `price_score` (20%) thành **Multi-source Candidate Pool (`>= 250` ứng viên)**:
    $$\text{RRF Score} = \frac{0.70}{60 + \text{rank}_{\text{dense}}} + \frac{0.30}{60 + \text{rank}_{\text{sparse}}}, \quad \text{HybridSim} = 0.70 \times \text{DenseSim} + 0.30 \times \text{SparseNorm}$$
 
@@ -79,7 +79,7 @@ Hàm `explain_match(breakdown)` xuất ra đóng góp của từng tiêu chí (`
 | `GET` | `/api/v1/locations/wards` | Danh sách Phường/Xã theo `district_id` |
 | `GET` | `/api/v1/locations/nearby` | Gợi ý các khu vực lân cận có phòng phù hợp trong bán kính `radius_km` |
 | `GET` | `/api/v1/room-types/` | Danh sách loại hình phòng trọ (`id`, `name`) |
-| `GET` | `/api/v1/geocode` | Chuyển đổi tên địa điểm/trường học sang tọa độ (`lat`, `lon`) |
+| `GET` | `/api/v1/geocode` | Chuyển đổi tên địa điểm/trường học sang tọa độ (`lat`, `lon`) qua chuỗi Multi-Provider (Google Places New → Geoapify → DB Centroid + SQLite Cache `v5`) |
 
 ---
 

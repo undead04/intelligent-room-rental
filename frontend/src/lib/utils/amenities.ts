@@ -78,11 +78,11 @@ export function toAmenities(
 export function toFurnishingLabel(furnishingCode: number | null | undefined): string {
   switch (furnishingCode) {
     case 1:
-      return "Không có nội thất";
+      return "Nội thất cao cấp";
     case 2:
       return "Nội thất đầy đủ";
     case 3:
-      return "Nội thất cao cấp";
+      return "Nhà trống";
     default:
       return "Không xác định";
   }

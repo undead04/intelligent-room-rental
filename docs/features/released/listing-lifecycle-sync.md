@@ -47,7 +47,10 @@ ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
 ADD COLUMN IF NOT EXISTS status VARCHAR(50) NOT NULL DEFAULT 'active',
 ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMP WITH TIME ZONE NULL;
 
--- 2. Tạo Partial Index để tối ưu hóa cực đại tốc độ Hybrid Search và Bộ Lọc
+-- 2. Tạo Partial Index khuyến nghị để tối ưu hóa tốc độ Hybrid Search và Bộ Lọc
+-- (Lưu ý: trong codebase hiện hành, chỉ mục đơn cột trên is_active/status được khai báo qua
+-- SQLAlchemy ORM `index=True` tại backend/app/models/listing.py; chưa có file migration 003_*.sql
+-- riêng trong backend/migrations/ cho idx_listings_active_composite.)
 CREATE INDEX IF NOT EXISTS idx_listings_is_active 
 ON listings (is_active);
 
@@ -162,7 +165,7 @@ Bảng checklist dưới đây theo dõi trạng thái hoàn thành thực tế 
 - [x] Thêm cột `is_active` (`BOOLEAN NOT NULL DEFAULT TRUE`) vào bảng `listings`.
 - [x] Thêm cột `status` (`VARCHAR(50) NOT NULL DEFAULT 'active'`) vào bảng `listings`.
 - [x] Thêm cột `last_checked_at` (`TIMESTAMP WITH TIME ZONE NULL`) vào bảng `listings`.
-- [x] Tạo Partial Index `idx_listings_is_active` và `idx_listings_active_composite`.
+- [x] Khai báo chỉ mục đơn cột `is_active` / `status` qua ORM (`index=True` tại `backend/app/models/listing.py`). *(Lưu ý: câu lệnh SQL `idx_listings_is_active` / `idx_listings_active_composite` ở Mục 2.2 chưa được tách thành file migration riêng trong `backend/migrations/`.)*
 - [x] Cập nhật model SQLAlchemy `Listing` trong [`backend/app/models/listing.py`](file:///c:/UIT/Lab/Đồ Án tốt nghiệp/backend/app/models/listing.py).
 - [x] Đồng bộ model SQLAlchemy `Listing` trong [`crawler/etl/db_models.py`](file:///c:/UIT/Lab/Đồ Án tốt nghiệp/crawler/etl/db_models.py).
 

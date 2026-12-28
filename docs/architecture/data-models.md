@@ -143,26 +143,26 @@ Lưu trữ vector ngữ nghĩa phục vụ Dense Retrieval trong Hybrid Search:
 | `model_name` | `VARCHAR(150)` | `NOT NULL, INDEX` | Tên model: `intfloat/multilingual-e5-base`. |
 | `dimension` | `INTEGER` | `NOT NULL` | Số chiều vector: `768`. |
 | `vector` | `VECTOR(768)` | `NOT NULL` | Vector kiểu pgvector hỗ trợ phép tính cosine distance `<=>`. |
-| `content_hash`| `VARCHAR(64)` | `NULLABLE, INDEX` | Hash SHA-256 để phát hiện thay đổi nội dung cần re-embed. |
+| `content_hash`| `VARCHAR(64)` | `NULLABLE, INDEX` | Hash SHA-256 tính tại `crawler/etl/load.py` trên 10 phần tử đầu của vector (`str(vec_list[:10])`) sau bước embed (hiện chưa dùng để bỏ qua bước re-embed trong `embed.py`). |
 | `created_at` / `updated_at` | `TIMESTAMP` | `NOT NULL` | Thời gian khởi tạo / cập nhật vector. |
 
 ### 2.3. Các Chỉ Mục Tối Ưu Truy Vấn & Hybrid Search (PostgreSQL Indexes)
-Để đảm bảo hiệu năng cao cho Hybrid Search 70/30 và bộ lọc đa chiều trên tập dữ liệu hàng chục nghìn bài đăng, PostgreSQL được cấu hình các chỉ mục chuyên dụng:
+Để đảm bảo hiệu năng cao cho Hybrid Search 70/30 và bộ lọc đa chiều trên tập dữ liệu hàng chục nghìn bài đăng, PostgreSQL được cấu hình **3 chỉ mục chuyên dụng khai báo qua SQL migrations** (cùng các chỉ mục B-tree đơn cột mặc định từ `index=True` trong SQLAlchemy ORM):
 
-| Tên Chỉ Mục | Bảng | Kiểu Index | Cột / Biểu Thức Index | Mục Đích Tối Ưu Hóa |
+| Tên Chỉ Mục | Bảng | Kiểu Index | Cột / Biểu Thức Index | Nguồn Khai Báo & Mục Đích |
 | :--- | :--- | :--- | :--- | :--- |
-| `idx_listing_embeddings_vector_hnsw` | `listing_embeddings` | **HNSW** (`vector_cosine_ops`, $m=16, ef=64$) | `vector` (`VECTOR(768)`) | Tối ưu hóa cực đại tốc độ Dense Vector Search bằng khoảng cách Cosine `<=>`. |
-| `idx_listings_fts_full` | `listings` | **GIN** | `to_tsvector('simple', coalesce(title, '') \|\| ' ' \|\| coalesce(address_raw, '') \|\| ' ' \|\| coalesce(description, ''))` | Tối ưu hóa tốc độ Sparse Full-Text Search đa trường với toán tử immutable `\|\|`. |
-| `idx_listings_fts_unaccent` | `listings` | **GIN** | `to_tsvector('simple', public.f_unaccent(coalesce(title, '') \|\| ' ' \|\| coalesce(address_raw, '') \|\| ' ' \|\| coalesce(description, '')))` | Tối ưu hóa Sparse Full-Text Search tiếng Việt không dấu (xử lý cả `đ`/`Đ` qua hàm IMMUTABLE `public.f_unaccent`). |
-| `idx_listings_is_active` | `listings` | **B-tree** | `is_active` | Lọc nhanh các bài đăng còn hiệu lực (`is_active = TRUE`). |
-| `idx_listings_active_composite` | `listings` | **B-tree** (Partial) | `(region_id, district_id, room_type_id) WHERE is_active = TRUE` | Tăng tốc truy vấn kết hợp vùng địa lý và loại phòng khi lọc. |
+| `idx_listing_embeddings_vector_hnsw` | `listing_embeddings` | **HNSW** (`vector_cosine_ops`, $m=16, ef=64$) | `vector` (`VECTOR(768)`) | Migration `001` — Tối ưu tốc độ Dense Vector Search bằng khoảng cách Cosine `<=>`. |
+| `idx_listings_fts_full` | `listings` | **GIN** | `to_tsvector('simple', coalesce(title, '') \|\| ' ' \|\| coalesce(address_raw, '') \|\| ' ' \|\| coalesce(description, ''))` | Migration `001` — Tăng tốc Sparse Full-Text Search đa trường. |
+| `idx_listings_fts_unaccent` | `listings` | **GIN** | `to_tsvector('simple', public.f_unaccent(coalesce(title, '') \|\| ' ' \|\| coalesce(address_raw, '') \|\| ' ' \|\| coalesce(description, '')))` | Migration `002` — Tăng tốc Sparse FTS tiếng Việt không dấu (xử lý cả `đ`/`Đ` qua hàm IMMUTABLE `public.f_unaccent`). |
+| B-tree đơn cột (ORM) | `listings` | **B-tree** | `is_active`, `status`, `price_vnd`, `area_m2`, `bedrooms`, `poster_id`, `ward_id`, `district_id`, `region_id`, `room_type_id` | SQLAlchemy ORM (`index=True` tại `backend/app/models/listing.py`). |
 
-> *Ghi chú: Các file migration khởi tạo và kiểm tra các chỉ mục trên được quản lý tập trung tại [`backend/migrations/001_add_hnsw_and_gin_indexes.sql`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/backend/migrations/001_add_hnsw_and_gin_indexes.sql) và [`backend/migrations/002_add_unaccent_fts.sql`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/backend/migrations/002_add_unaccent_fts.sql), thực thi qua [`backend/migrations/run_migration.py`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/backend/migrations/run_migration.py).*
+> *Ghi chú: 2 file SQL migration hiện hành được quản lý tại [`backend/migrations/001_add_hnsw_and_gin_indexes.sql`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/backend/migrations/001_add_hnsw_and_gin_indexes.sql) và [`backend/migrations/002_add_unaccent_fts.sql`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/backend/migrations/002_add_unaccent_fts.sql), thực thi qua [`backend/migrations/run_migration.py`](file:///c:/UIT/Lab/Đồ%20Án%20tốt%20nghiệp/backend/migrations/run_migration.py). Chỉ mục khuyến nghị tùy chọn `idx_listings_active_composite` trên `(region_id, district_id, room_type_id) WHERE is_active = TRUE` chưa có file migration riêng trong `backend/migrations/`.*
 
 ---
 
-## 3. 💾 Cấu Trúc Bảng SQLite Staging DB (`crawler/data/raw/staging.db`)
+## 3. 💾 Cấu Trúc Các Kho SQLite Cục Bộ (WAL Mode)
 
+### 3.1. SQLite Staging DB (`crawler/data/raw/staging.db`)
 Dùng làm vùng đệm cho Crawler trước khi ETL:
 
 ```sql
@@ -180,6 +180,32 @@ CREATE INDEX idx_raw_source ON raw_listings(source);
 
 * `is_processed = 0`: Bài đăng mới cào hoặc vừa cập nhật qua verify, chưa được nạp sang PostgreSQL.
 * `is_processed = 1`: Đã nạp thành công qua luồng ETL.
+
+### 3.2. SQLite Session Store (`ai-agent/data/sessions.db`)
+Lưu bền vững trạng thái phiên hội thoại đa lượt, `paged_rooms` và `room_details_cache` (`ai-agent/core/session_store.py`):
+
+```sql
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    last_active REAL NOT NULL,
+    payload TEXT NOT NULL
+);
+```
+
+### 3.3. SQLite Geocode Cache (`backend/data/geocode_cache.sqlite`)
+Bộ nhớ đệm bền vững (TTL 30 ngày) cho chuỗi Multi-Provider Geocoding (`backend/app/services/geocoder.py`):
+
+```sql
+CREATE TABLE IF NOT EXISTS geocode_cache (
+    cache_key TEXT PRIMARY KEY,
+    query_norm TEXT NOT NULL,
+    hint_norm TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
+```
 
 ---
 
@@ -221,8 +247,11 @@ class VectorSearchBody(BaseModel):
     query: Optional[str] = None                     # Câu truy vấn ngữ nghĩa
     lat: Optional[float] = None                      # Vĩ độ điểm mốc tìm kiếm
     lng: Optional[float] = None                      # Kinh độ điểm mốc tìm kiếm
+    anchors: Optional[list[AnchorPoint]] = None      # Danh sách nhiều điểm mốc (Multi-Anchor / Corridor Search)
     min_price: Optional[float] = None                # Giá tối thiểu (VNĐ)
     max_price: Optional[float] = None                # Giá trần tối đa (VNĐ)
+    prefer_cheapest: Optional[bool] = None           # Bật chế độ ưu tiên tiết kiệm giá tối đa (85% savings_ratio)
+    include_amenity_overall: Optional[bool] = None   # Nâng trọng số amenity lên mức đầy đủ theo amenity_overall
     min_area: Optional[float] = None                 # Diện tích tối thiểu (m2)
     max_area: Optional[float] = None                 # Diện tích tối đa (m2)
     min_bedrooms: Optional[int] = None               # Số phòng ngủ tối thiểu
