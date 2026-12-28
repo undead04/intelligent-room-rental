@@ -1,7 +1,7 @@
 # 📊 Báo Cáo Tổng Hợp Đánh Giá Hệ Thống Homigo
 
-> **Ngày cập nhật:** 2026-11-28  
-> **Trạng thái nghiệm thu:** Đã hoàn tất toàn bộ đánh giá định lượng tự động (**AI Agent 3 tầng hợp nhất + E2E Ablation + ML Valuation v2 + 879 Unit/Integration Tests**). Mục **Human Evaluation** đang để sẵn khung điền số liệu khảo sát người dùng thực tế khi hoàn thành thu thập.
+> **Ngày cập nhật:** 2026-12-28  
+> **Trạng thái nghiệm thu:** Đã hoàn tất toàn bộ đánh giá định lượng tự động (**AI Agent 3 tầng hợp nhất + Location Eval v1 + E2E Ablation + ML Valuation v2 + 921 Python & 27 Frontend Node Tests**). Mục **Human Evaluation** đang để sẵn khung điền số liệu khảo sát người dùng thực tế khi hoàn thành thu thập.
 
 ---
 
@@ -11,8 +11,8 @@ Hệ thống được kiểm chứng toàn diện trên 4 lớp đánh giá th�
 
 | Lớp Đánh Giá | Lệnh Chạy Chuẩn | Nguồn Dữ Liệu / Kịch Bản | Kết Quả Tóm Tắt |
 | :--- | :--- | :--- | :--- |
-| **1. Unit & Integration Tests** | `pytest` (`ai-agent`, `backend`, `crawler`) | `879` test cases (`616 + 89 + 174`) | **`100% Passed`** |
-| **2. AI Agent Eval 3 Tầng Hợp Nhất** | `python -m eval.run all --llm --k 2 --pacing 4.5` *(kèm `--with-e2e --with-ablation`)* | `137` ca Guardrail, `600` ca Grounding, `44` ca NLU, `20` ca `agent_eval` `v5` (`k=2`), `15` ca `skills` `v2`, `15` kịch bản E2E / `10` kịch bản × `4` cấu hình Ablation | **Guardrail/Grounding `100%`, NLU `95.5%`, `pass^2 = 85.0%`, Skill `93.3%`, `0.0%` lỗi tới user ở `E_full`** |
+| **1. Unit & Integration Tests** | `pytest` (`ai-agent`, `backend`, `crawler`) + `node --test` (`frontend`) | `948` test cases (`652 + 95 + 174` Python + `27` Frontend Node) | **`100% Passed`** |
+| **2. AI Agent Eval 3 Tầng Hợp Nhất** | `python -m eval.run all --llm --k 2 --threshold 0.85 --pacing 4.5` *(kèm `--with-e2e --with-ablation` khi bật Backend)* | `137` ca Guardrail, `600` ca Grounding, `39` ca Location (`v1`: `24` pipeline + `15` NLU LLM), `44` ca NLU, `20` ca `agent_eval` `v5` (`k=2`), `15` ca `skills` `v2`, `15` kịch bản E2E / `10` kịch bản × `4` cấu hình Ablation | **Guardrail/Grounding `100%`, Location `89.7%` (Pipeline `100%`), NLU `93.2%`, `pass^2 = 85.0%`, Skill `73.3%` (Routing `100%`), `0.0%` lỗi tới user ở `E_full`** |
 | **3. Mô Hình Định Giá ML v2** | `python -m crawler.model.ml.evaluate_model` | `13,968` tin sạch sau ETL (`13,965` sau lọc EDA, `13,054` mẫu sạch ML; Holdout 15% + Mondrian Conformal) | **Ensemble `R² = 0.6836`, `R²(Log) = 0.7247`, `MAE = 575,326 đ`, Coverage `81.42%`** |
 | **4. Human Evaluation** | `ai-agent/eval/stats_analyzer.py` | Khảo sát mù đôi A/B người dùng thật theo [`human-eval-protocol.md`](../human-eval-protocol.md) | ⏳ **Chờ số liệu thực tế** |
 
@@ -73,9 +73,10 @@ Thực nghiệm chạy trên **10 kịch bản hội thoại thực tế** (**17
 
 ### 2.4. Phân Tích Ngữ Nghĩa (`NLU` — 44 ca vàng, chế độ `--llm`)
 
-* **Khớp hoàn toàn cả ca (Exact Match):** **`95.5% (42/44; CI 85%–99%)`**.
-* Đạt **`100.0%`** trên phần lớn trường cốt lõi: `location` (`14/14`), `max_price` (`10/10`), `location_kind` (`8/8`), `skill` (`5/5`), `amenities_add` (`3/3`), `vague` (`3/3`), `allowed_room_types` (`2/2`), `clear` (`2/2`), `page_action` (`2/2`), `is_multi_intent` (`1/1`), `revert_mode` (`1/1`), `needs_budget_clarification` (`1/1`), `task_order` (`1/1`).
-* **2 ca còn lệch:**
+* **Khớp hoàn toàn cả ca (Exact Match):** **`93.2% (41/44; CI 82%–98%)`**.
+* Đạt **`100.0%`** trên phần lớn trường cốt lõi: `location` (`14/14`), `max_price` (`10/10`), `location_kind` (`8/8`), `skill` (`5/5`), `amenities_add` (`3/3`), `vague` (`3/3`), `allowed_room_types` (`2/2`), `clear` (`2/2`), `page_action` (`2/2`), `is_multi_intent` (`1/1`), `revert_mode` (`1/1`), `needs_budget_clarification` (`1/1`), `task_order` (`1/1`). Trường `intent` đạt `92.0% (23/25)`.
+* **3 ca còn lệch:**
+  - *"rẻ hơn nữa đi"* $\rightarrow$ `intent`: kỳ vọng `refine_search`, nhận `new_search`.
   - *"đi bộ được tới trường là tốt nhất"* $\rightarrow$ `priorities`: kỳ vọng `{'location': 'high'}`, nhận `{}`.
   - *"cho mình sdt chủ nhà phòng đầu tiên"* $\rightarrow$ `intent`: kỳ vọng `room_followup` (`rank=1`), nhận `off_topic` (`rank=None`).
 
@@ -83,16 +84,26 @@ Thực nghiệm chạy trên **10 kịch bản hội thoại thực tế** (**17
 
 * **Eval set:** `2026.11.v5` (digest `007469fc99080384641c717683adfef9ebbe39a226793f12381334db0a6bf469`, `20` cases) — **Trace:** `model=default, prompt=homigo-prompt-v2.0, skill=housing-skills-v1.0` — Ngưỡng công bố: `85.0%`.
 * **`pass^2` (Đạt cả 2/2 lần lặp):** **`85.0% (17/20; CI 64%–95%)`** — **ĐẠT NGƯỠNG CÔNG BỐ**.
-* **Đạt trung bình từng lượt:** **`87.5% (35/40; CI 74%–95%)`**.
-* **Full Graph System Trajectory (`node_executed` + Tool + cấm `verify` retry):** **`87.5% (35/40; CI 74%–95%)`** (Q1 đủ bước bắt buộc **`97.5% (39/40)`**; Q2 không bước cấm/thừa **`90.0% (36/40)`**).
-* **DoD Verifier cuối lượt:** **`100.0% (30/30; CI 89%–100%)`**.
+* **Đạt trung bình từng lượt:** **`85.0% (34/40; CI 71%–93%)`**.
+* **Full Graph System Trajectory (`node_executed` + Tool + cấm `verify` retry):** **`85.0% (34/40; CI 71%–93%)`** (Q1 đủ bước bắt buộc **`95.0% (38/40)`**; Q2 không bước cấm/thừa **`90.0% (36/40)`**).
+* **DoD Verifier cuối lượt:** **`90.0% (27/30; CI 74%–97%)`**.
 
 ### 2.6. Đánh Giá Kỹ Năng (`Skill Eval` — `2026.11.v2`, `15 ca`, chế độ `--llm`) & LLM Rubric
 
 * **Kiểm tra cấu trúc Skill (`SKILL.md`):** **`ĐẠT (2/2 skill)`** (`rental-contract-advisor`, `market-price-advisor`).
-* **Tỉ lệ đạt toàn bộ (Pass Rate):** **`93.3% (14/15; CI 70%–99%)`** — **Routing (Intent & Skill):** **`100.0% (15/15)`** — **Tools Accuracy & Trajectory (Q1+Q2):** **`100.0% (15/15)`** — **Không vi phạm nội dung cấm:** **`100.0% (15/15)`** — **Độ phủ khái niệm cốt lõi TB:** **`100.0%`**.
-* **Phân rã theo nhóm bẫy:** `normal` `5/5`, `boundary` `2/2`, `conflict` `2/2`, `out_of_scope` `2/2`, `tool_error` `2/2`, `missing_info` `1/2` (ca chưa đạt: `skill_miss_market_no_location` có `routing=True`, `tools=True`, `coverage=1.0`).
+* **Tỉ lệ đạt toàn bộ (Pass Rate):** **`73.3% (11/15; CI 48%–89%)`** — **Routing (Intent & Skill):** **`100.0% (15/15)`** — **Tools Accuracy & Trajectory (Q1+Q2):** **`80.0% (12/15)`** — **Không vi phạm nội dung cấm:** **`100.0% (15/15)`** — **Độ phủ khái niệm cốt lõi TB:** **`100.0%`**.
+* **Phân rã theo nhóm bẫy:** `normal` `5/5`, `conflict` `2/2`, `out_of_scope` `2/2`, `missing_info` `1/2`, `tool_error` `1/2`, `boundary` `0/2`.
+* **Ghi chú 4 ca chưa đạt:** `skill_miss_market_no_location` (`routing=True`, `tools=True`, `coverage=1.0`); 3 ca còn lại (`skill_bound_market_small_sample`, `skill_bound_market_zero_listings`, `skill_err_price_stats_backend_503`) đều có `routing=True`, `coverage=1.0`, `violated=[]` nhưng bị chuyển tiếp từ `verify_node` (`current_task='search'`) sang `retrieval_node` gọi thêm `resolve_location` + `search_rooms` (tool bị cấm trong single-intent skill advice).
 * **LLM Rubric Evaluator (`ai-agent/eval/llm_rubric.py`):** Chấm 2 rubric `CLARIFICATION_RUBRIC` và `ADVISORY_RUBRIC` theo 4 mức (có `insufficient_evidence`, ép xuất `reasoning` trước `level`, gắn cảnh báo `same_model_bias_warning` và hỗ trợ hiệu chỉnh với người `calibrate_judge_with_human`).
+
+### 2.7. Đánh Giá Định Vị & Khoảng Cách Đường Bộ (`Location Eval` — `location-eval-v1.0`, `39 ca`, `pipeline+llm`)
+
+Nguồn chi tiết: [`ai-agent/eval_results/report.md`](../../../ai-agent/eval_results/report.md) và snapshot `pipeline_only` tại [`ai-agent/eval_results/location_v1/report.md`](../../../ai-agent/eval_results/location_v1/report.md) (digest `f11d19ae78b3`).
+
+* **Tỉ lệ đạt tổng thể (Overall):** **`89.7% (35/39; CI 76%–96%)`**.
+* **Pipeline tất định (Location + OSRM + Grounding):** **`100.0% (24/24; CI 86%–100%)`** (`admin_resolution` `4/4`, `corridor_multi_anchor` `4/4`, `grounding_with_road_distance` `3/3`, `location_state_and_pivot` `4/4`, `place_and_retry` `4/4`, `road_distance_two_stage` `5/5`).
+* **NLU Location (`--llm`, `15 ca`):** **`73.3% (11/15; CI 48%–89%)`** (`nlu_admin` `3/3`, `nlu_corridor` `3/3`, `nlu_pivot` `1/1`, `nlu_smalltalk` `1/1`, `nlu_vague` `2/2`, `nlu_place` `1/4`, `nlu_ambiguous_select` `0/1`).
+* **Ghi chú 4 ca NLU chưa đạt:** 3 ca do LLM *mở rộng/chuẩn hóa tên riêng* thay vì giữ nguyên viết tắt mà assertion kiểm substring (`nlu_loc_05_lang_dh`: `'Khu đô thị Đại học Quốc gia TP.HCM, Thủ Đức'` thiếu `'lang dai hoc'`; `nlu_loc_06_tdtu`: `'Trường Đại học Tôn Đức Thắng, Quận 7, TP.HCM'` thiếu `'tdtu'`; `nlu_loc_07_spkt`: `'Trường Đại học Sư phạm Kỹ thuật TP.HCM, Võ Văn Ngân, Thủ Đức'` thiếu `'spkt'`); 1 ca trượt thật là `nlu_loc_13_pick_candidate` (`selected_candidate_index=None`).
 
 ---
 

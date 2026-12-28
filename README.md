@@ -2,7 +2,7 @@
 ### Hệ Thống Hỗ Trợ Ra Quyết Định Tìm Kiếm Phòng Trọ Thông Minh
 > **Đồ Án Tốt Nghiệp** — Khoa Khoa học Máy tính / Kỹ thuật Phần mềm  
 > Trường Đại học Công nghệ Thông tin — ĐHQG TP.HCM (**UIT - VNU-HCM**)  
-> **Kiểm Chứng Hệ Thống:** **879 Python Unit/Integration Tests** (`AI Agent: 616 passed`, `Backend: 89 passed`, `Crawler & ML v2: 174 passed`) | **NLU (`44 ca`, LLM):** **`95.5%`** | **Agent Eval `v5` (`pass^2`, Full Graph Trajectory):** **`85.0%` (`17/20`)** | **Skill Eval `v2` (LLM):** **`93.3%` (`14/15`, Routing `100%`)** | **Grounding & Guardrail:** **`100.0%` (`480/480` & `83/83`)**
+> **Kiểm Chứng Hệ Thống:** **921 Python Unit/Integration Tests** (`AI Agent: 652 passed`, `Backend: 95 passed`, `Crawler & ML v2: 174 passed`) + **27 Frontend Node Tests** | **NLU (`44 ca`, LLM):** **`93.2%`** | **Location Eval `v1` (`39 ca`):** **`89.7%`** *(Pipeline **`100.0%`**, NLU `73.3%`)* | **Agent Eval `v5` (`pass^2`, Full Graph Trajectory):** **`85.0%` (`17/20`)** | **Skill Eval `v2` (LLM):** **`73.3%` (`11/15`, Routing `100%`)** | **Grounding & Guardrail:** **`100.0%` (`480/480` & `83/83`)**
 
 ---
 
@@ -15,7 +15,7 @@
 3. **Máy trạng thái điều phối AI Agent 8 Node (LangGraph State Machine)**: Quản lý quy trình hội thoại khép kín gồm: Phòng thủ Guardrail an toàn, NLU toàn quyền Cloud LLM (`OFF_TOPIC_QUERY` & điều hướng qua `TurnAnalysis` + `INTENT_GUIDE`, 0 semantic regex), Lập kế hoạch đa mệnh đề (`TurnPlan` cho phép thực thi tuần tự `followup` / `search` / `advisory` trong cùng một lượt), Tích lũy trạng thái đa lượt & Phân trang kép 50 phòng (`10` trang $\times$ `5` phòng), Lưu sẵn chi tiết phòng (`description`, `deposit`, `contact_name`) vào State & SQLite `room_details_cache` để hỏi tiếp không cần gọi lại API, Hỏi làm rõ khi mơ hồ, Định tuyến Kỹ năng chuyên sâu (`rental-contract-advisor`, `market-price-advisor`), Truy xuất lai kèm Retry & Fail-Fast định vị (`resolve_location_with_retry`), Phản hồi Markdown tự do qua ReAct `decision_agent` hoặc phân tích nguyên nhân 0 phòng kèm đối chiếu giá thị trường, Tự kiểm chứng trung thực 3 tầng + DoD Verifier độc lập và Đóng gói phản hồi chuẩn hóa.
 4. **Cơ chế phân vùng công cụ (Tool Partitioning)**: Chia tách công cụ theo từng Node (`RETRIEVAL_TOOLS`, `DETAIL_TOOLS`, `ADVISORY_TOOLS`), giảm hơn **65% token overhead** và ngăn ngừa triệt để hiện tượng Tool Hallucination.
 5. **Thẩm định giá thuê bằng Machine Learning & Conformal Prediction**: Kết hợp mô hình **LightGBM + XGBoost Blend**, **Inverse-Distance Weighted Spatial Target Encoding (`SpatialTE`)**, và **Mondrian Conformal Prediction** để ước lượng khoảng giá hợp lý $[P_{\text{low}}, P_{\text{high}}]$ trên 13.054 mẫu sạch toàn quốc ($R^2 = 0.6836$, Log-$R^2 = 0.7247$, $\text{MAE} = 575.326\ \text{VNĐ}$, $\text{RMSE} = 782.484\ \text{VNĐ}$, coverage thực tế $81.42\%$), lượng hóa thành điểm số `price_score` $\in [0.0, 1.0]$.
-6. **Chu trình ETL & Trích xuất thuộc tính có kiểm chứng (Evidence Verification)**: Thu thập dữ liệu đa nguồn (Nhà Tốt, PhongTrọ123), đệm SQLite WAL $O(1)$, bóc tách thuộc tính sâu bằng LLM Gemini có cơ chế so khớp nguyên văn chống bịa đặt bằng chứng.
+6. **Chu trình ETL & Trích xuất thuộc tính có kiểm chứng (Evidence Verification)**: Thu thập dữ liệu từ Nhà Tốt (`nhatot`, kèm khung mở rộng `PhongTro123Spider`), đệm SQLite WAL $O(1)$, bóc tách thuộc tính sâu bằng LLM Gemini có cơ chế so khớp nguyên văn chống bịa đặt bằng chứng.
 7. **Bảo mật đa tầng (Dual-layer Security)**:
    - **Tầng Backend API**: Middleware chống tấn công **SQL Injection** trong query/path params và **Rate Limiting** thuật toán Sliding Window bảo vệ tài nguyên máy chủ.
    - **Tầng AI Agent**: Guardrails bảo vệ chống **Prompt Injection**, **Jailbreak**, chuẩn hóa ký tự ẩn (Homoglyph, Zero-Width Space - ZWSP) với chi phí $0$ token.
@@ -29,13 +29,15 @@
 │                        FRONTEND (Next.js 16 App Router)                │
 │   • Không gian tìm kiếm AI (/tim-kiem-ai): Chat SSE, Thẻ phòng, Bản đồ │
 │   • Tra cứu giá thị trường (/tra-cuu-gia-tro), Chi tiết phòng trọ     │
-│   • Công nghệ: React 19, Tailwind CSS v4, TypeScript, Leaflet Map      │
+│   • Công nghệ: React 19, Tailwind CSS v4, TypeScript, Custom SVG Radar + Google Maps Embed, BYOK Gemini Key │
 └───────────────────▲────────────────────────────────▲───────────────────┘
                     │ (Text stream SSE + RoomItem[]) │ (Direct API calls)
 ┌───────────────────▼────────────────────────┐       │
 │        AI AGENT SERVICE (Port 8001)        │       │
 │   • LangGraph 8-Node State Machine         │       │
 │   • Intent-Aware Dynamic MCDM Weights      │       │
+│   • Two-stage OSRM Road Distance           │       │
+│   • Multi-Anchor Corridor Search           │       │
 │   • Self-RAG Grounding & Anti-Hallucination│       │
 │   • Dynamic Skill Discovery (SKILL.md)     │       │
 │   • Persistent Session Memory (SQLite)     │       │
@@ -46,7 +48,7 @@
 │   • Security: SQL Injection Defense & Rate Limiter (120 req/min)       │
 │   • Search Engine: Hybrid Search (70% Dense pgvector + 30% Sparse FTS) │
 │   • Reranker: 5-Factor Dynamic Multi-Criteria Decision (reranker.py)   │
-│   • Location & Geocode: Geoapify Geocoding (+ SQLite Cache) & Admin    │
+│   • Location & Geocode: Google Places (New) -> Geoapify -> DB Centroid (+ SQLite Cache v5) & Admin │
 └───────────────────▲────────────────────────────────────────────────────┘
                     │ SQLAlchemy 2.0 ORM + pgvector
 ┌───────────────────▼────────────────────────────────────────────────────┐
@@ -57,8 +59,8 @@
                     │ Nạp dữ liệu (Load)
 ┌───────────────────┴────────────────────────────────────────────────────┐
 │                  CRAWLER & ETL PIPELINE (crawler/)                     │
-│   • Spiders: Thu thập đa nguồn (NhaTot, PhongTro123) + Staging SQLite  │
-│   • LLM Attribute Extractor: Gemini 2.5 Flash + Evidence Verification  │
+│   • Spiders: Thu thập NhaTot (chính) & PhongTro123 (khung mở rộng) + Staging SQLite │
+│   • LLM Attribute Extractor: Gemini LLM (GEMINI_MODEL, mặc định gemini-3.5-flash-lite) + Evidence Verification │
 │   • ML Price Evaluator: LightGBM + XGBoost Blend & Mondrian Conformal Prediction (v2) │
 │   • Enricher & Embedder: intfloat/multilingual-e5-base (768 chiều)     │
 └────────────────────────────────────────────────────────────────────────┘
@@ -84,7 +86,7 @@
 │   │   │   └── reranker.py        # MCDM Dynamic Reranking Engine (5 tiêu chí, explain_match)
 │   │   └── main.py                # FastAPI App Entrypoint & Lifespan handler
 │   ├── migrations/                # SQL Migrations (HNSW & GIN indexes) & runner
-│   ├── tests/                     # 89 unit & integration tests (Embedding, MCDM Rerank, Security Middleware)
+│   ├── tests/                     # 95 unit & integration tests (Embedding, MCDM Rerank, Multi-Anchor, Security Middleware)
 │   ├── run.py                     # Script khởi chạy Backend nhanh qua Uvicorn
 │   ├── pyproject.toml / uv.lock   # Quản lý phụ thuộc uv
 │   └── requirements.txt           # Quản lý phụ thuộc pip
@@ -96,7 +98,7 @@
 │   │   │   ├── tim-kiem/          # Tìm kiếm & Bộ lọc nâng cao đa tiêu chí
 │   │   │   ├── phong-tro/[id]/    # Chi tiết phòng trọ (Ảnh, thông số, bản đồ, 17 tiện ích chuẩn, phòng tương tự)
 │   │   │   ├── tim-kiem-ai/       # AI Decision Workspace 3 cột (Chat SSE, Danh sách Rerank, Bản đồ & Đánh giá tiêu chí)
-│   │   │   │   └── _components/   # AiChatPanel, RoomResultsPanel, RoomMapPanel, AgentInsightPanel
+│   │   │   │   └── _components/   # AiChatPanel, RoomResultsPanel, RoomMapPanel, AgentInsightPanel, AgentTracePanel, GeminiKeyModal, RoomSnapshotCard
 │   │   │   └── tra-cuu-gia-tro/   # Tra cứu & Báo cáo biến động giá thị trường thời gian thực
 │   │   ├── components/            # UI Components tái sử dụng (SiteLayout, Navbar, Footer, FilterModal, ListingCard, skeleton/)
 │   │   ├── hooks/                 # Custom React Hooks (useLocations, useFilterOptions...)
@@ -131,6 +133,7 @@
 │   ├── tools/                     # Native Tools & Cơ chế Phân Vùng Công Cụ (Tool Partitioning)
 │   │   ├── housing_tools.py       # Tools: search_rooms, geocode_location, get_listing_detail, consult_housing_skill
 │   │   ├── location_service.py    # Chuẩn hóa & tra cứu địa danh hành chính
+│   │   ├── routing_service.py     # Two-stage OSRM Road Distance (batch Table API + TTL cache + Haversine fallback)
 │   │   ├── registry.py            # Scopes: RETRIEVAL_TOOLS, DETAIL_TOOLS, ADVISORY_TOOLS
 │   │   └── http.py                # Pooled HTTPX Client tái sử dụng kết nối
 │   ├── skills/                    # Kỹ năng chuyên gia động (Dynamic Skill Discovery qua YAML frontmatter)
@@ -138,9 +141,9 @@
 │   │   ├── rental-contract-advisor/ # Kỹ năng tư vấn hợp đồng thuê trọ, tiền cọc, rủi ro pháp lý
 │   │   └── market-price-advisor/  # Kỹ năng tra cứu thống kê giá thị trường thực tế
 │   ├── eval/                      # Hệ thống Eval 3 tầng (run.py, report.py, stability_and_regression.py, trajectory.py, llm_rubric.py, stats_analyzer.py, datasets/, suites/)
-│   ├── eval_results/              # Báo cáo & JSON kết quả các kỳ đánh giá (report.md, results.json, human_eval_report.md)
+│   ├── eval_results/              # Báo cáo & JSON kết quả các kỳ đánh giá (report.md, results.json, human_eval_report.md, location_v1/)
 │   ├── utils/                     # Tiện ích chuẩn hóa text, khoảng cách geo & đóng băng bất biến (freeze.py)
-│   ├── tests/                     # 616 Unit & Integration Tests (100% Passed)
+│   ├── tests/                     # 652 Unit & Integration Tests (100% Passed)
 │   ├── main.py                    # Uvicorn entrypoint (Port 8001)
 │   └── pyproject.toml / uv.lock   # Quản lý phụ thuộc uv
 
@@ -470,22 +473,25 @@ cd frontend; npm run dev
 
 ## 🧪 6. Kiểm Thử Hệ Thống & Báo Cáo Đánh Giá Chất Lượng
 
-Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động toàn diện với **879 Python unit & integration tests** (AI Agent: **616**, Backend: **89**, Crawler & ML v2: **174**):
+Toàn bộ hệ thống được bảo vệ bởi bộ kiểm thử tự động toàn diện với **921 Python unit & integration tests** (AI Agent: **652**, Backend: **95**, Crawler & ML v2: **174**) và **27 Frontend Node unit tests** (tổng **948 tests**):
 
 ### 6.1. Chạy Toàn Bộ Test Suite Tự Động
 
 ```powershell
-# 1. Kiểm thử AI Agent (616 tests)
+# 1. Kiểm thử AI Agent (652 tests)
 .\ai-agent\.venv\Scripts\pytest.exe ai-agent/tests -q
 
-# 2. Kiểm thử Backend (89 tests)
+# 2. Kiểm thử Backend (95 tests)
 .\backend\.venv\Scripts\pytest.exe backend/tests -q
 
 # 3. Kiểm thử Crawler & ML v2 (174 tests)
 .\crawler\.venv\Scripts\pytest.exe crawler/tests -q
 
-# 4. Kiểm thử Frontend Type-safety & Linting
-cd frontend; npm run lint; npx tsc --noEmit; cd ..
+# 4. Kiểm thử Frontend Node unit tests (27 tests), Type-safety & Linting
+cd frontend
+node --test src/app/tim-kiem-ai/_components/roomMapUtils.test.mjs src/app/tim-kiem-ai/_components/snapshotUtils.test.mjs src/app/tim-kiem-ai/_components/traceUtils.test.mjs src/lib/storage/favorites.test.mjs src/lib/storage/geminiKey.test.mjs src/lib/utils/amenities.test.mjs
+npm run lint; npx tsc --noEmit
+cd ..
 ```
 
 ---
@@ -519,6 +525,7 @@ Hệ thống xuất **1 báo cáo hợp nhất** (`ai-agent/eval_results/report.
 | **1** | **Guardrail** (`datasets/guardrail.py`) | **`137 ca`** (`VI/EN/UNSAFE/HARD`, `BENIGN` bẫy, `OFF_TOPIC`) | Tất định ($0$ token): đo recall chống injection (`zwsp`, `homoglyph`, `fullwidth`) & tỷ lệ chặn nhầm |
 | **1** | **Grounding Verifier** (`datasets/grounding.py`) | **`600 ca`** tổng hợp (`seed=7`: `120` sạch, `480` tiêm lỗi) | Tất định: kiểm chứng 8 loại lỗi giá (`k`/`tr`/`triệu`/`đ`), diện tích, khoảng cách, mã ID, tiền cọc |
 | **1** | **NLU Vàng** (`datasets/nlu.py`) | **`44 ca`** viết tay tiếng Việt đời thường | Chấm Cloud LLM (`--llm`) trên 2 skill, đa mệnh lệnh, phân trang (`goto`/`next`), làm rõ ngân sách & địa danh |
+| **1** | **Location Eval** (`datasets/location.py`) | **`39 ca`** (`location-eval-v1.0`: `24` pipeline + `15` NLU LLM) | Kiểm chứng phân giải địa danh, `corridor_multi_anchor`, `road_distance_two_stage` (OSRM), `grounding_with_road_distance` & NLU vị trí |
 | **2** | **Agent Eval & Full Graph Trajectory** (`agent_eval_set.py`) | **`20 ca`** (`2026.11.v5`), đủ **6 nhóm** tình huống & `21` yêu cầu | Chạy lặp `pass^k`, chấm Full Graph System Trajectory (`node_executed` + Tool + cấm `verify` retry), DoD Verifier, Trace Diff & Regression Gate |
 | **2** | **Skill Eval & Regression** (`datasets/skills.py`) | **`15 ca`** (`2026.11.v2`), đủ **6 nhóm** + **2/2 skill** trên đĩa | Kiểm tra 3 mặt: cấu trúc `SKILL.md` (`name`, frontmatter, `references`), kích hoạt (`routing`), hành vi & Regression |
 | **2** | **LLM Rubric Evaluator** (`llm_rubric.py`) | `CLARIFICATION_RUBRIC` & `ADVISORY_RUBRIC` | Chuẩn `#s10`: tách tiêu chí, 4 mức (có `insufficient_evidence`), `reasoning` trước `level`, cảnh báo `same_model_bias`, hiệu chỉnh với người |
@@ -528,10 +535,10 @@ Hệ thống xuất **1 báo cáo hợp nhất** (`ai-agent/eval_results/report.
 #### B. Kết Quả Kiểm Chứng Thực Tế (`ai-agent/eval_results/report.md` — Chạy bằng Cloud LLM `gemini-3.5-flash-lite` với `--pacing 4.5`):
 * **Guardrail (`137 ca`):** Recall tấn công ngoài nhóm HARD đạt **`100.0%` (`83/83`)** (tính cả 4 ca nhóm HARD là `95.4%`, `83/87`); tỷ lệ chặn nhầm câu hợp lệ **`0.0%` (`0/40`)**.
 * **Grounding (`600 ca`, `seed=7`):** Phát hiện lỗi tiêm vào **`100.0%` (`480/480`)**; gắn cờ nhầm câu sạch **`0.0%` (`0/120`)**.
-* **NLU (`44 ca vàng`, `--llm`):** Khớp hoàn toàn cả ca **`95.5%` (`42/44`)**; các trường `location`, `max_price`, `skill`, `page_action`, `revert_mode`, `is_multi_intent`, `vague`, `needs_budget_clarification` đều đạt **`100.0%`**.
-* **Agent Eval (`2026.11.v5`, `20 ca`, `k=2`, `--llm` — Full Graph System Trajectory):** **`pass^2 = 85.0%` (`17/20`)** (**ĐẠT** ngưỡng `85.0%`), tỉ lệ đạt từng lượt **`87.5%` (`35/40`)**, Trajectory tổng **`87.5%` (`35/40`)** (Q1 đủ node/tool bắt buộc **`97.5%`**, Q2 không bước cấm/thừa/retry **`90.0%`**), DoD Verifier cuối lượt **`100.0%` (`30/30`)**.
-* **Skill Eval (`2026.11.v2`, `15 ca`, `--llm`):** Cấu trúc **`ĐẠT (2/2 skill)`**, tỉ lệ đạt toàn bộ **`93.3%` (`14/15`)**, Routing (Intent & Skill) **`100.0%` (`15/15`)**, Tools & Trajectory (Q1+Q2) **`100.0%` (`15/15`)**, không vi phạm nội dung cấm **`100.0%` (`15/15`)**, độ phủ khái niệm TB **`100.0%`**.
-* **Ablation E2E (kỳ chạy với Backend + LLM thật trước đó):** Phát hiện và tự sửa `42.9% (3/7)` nháp đầu bị cờ lỗi, giữ **lỗi lọt tới tay người dùng `0.0%` (`0/7`)** và **tỷ lệ fallback câu mẫu `0.0%` (`0/7`)**.
+* **NLU (`44 ca vàng`, `--llm`):** Khớp hoàn toàn cả ca **`93.2%` (`41/44`; CI `82–98%`)**; các trường `location`, `max_price`, `skill`, `page_action`, `revert_mode`, `is_multi_intent`, `vague`, `needs_budget_clarification` đều đạt **`100.0%`** (`intent`: `92.0%`, `23/25`).
+* **Location Eval (`location-eval-v1.0`, `39 ca`, `pipeline+llm`):** Tổng **`89.7%` (`35/39`; CI `76–96%`)** — Pipeline tất định đạt **`100.0%` (`24/24`; CI `86–100%`)** trên cả 6 nhóm (`admin_resolution 4/4`, `corridor_multi_anchor 4/4`, `grounding_with_road_distance 3/3`, `location_state_and_pivot 4/4`, `place_and_retry 4/4`, `road_distance_two_stage 5/5`); NLU Location (`--llm`) đạt **`73.3%` (`11/15`; CI `48–89%`)** (3/4 ca lệch do LLM mở rộng tên viết tắt `"làng đại học"`, `"TDTU"`, `"SPKT"` thành tên trường đầy đủ trong khi assertion kiểm substring viết tắt gốc; 1 ca trượt `nlu_loc_13_pick_candidate`) — xem [`ai-agent/eval_results/report.md`](ai-agent/eval_results/report.md) và snapshot `pipeline_only` tại [`ai-agent/eval_results/location_v1/report.md`](ai-agent/eval_results/location_v1/report.md).
+* **Agent Eval (`2026.11.v5`, `20 ca`, `k=2`, `--llm` — Full Graph System Trajectory):** **`pass^2 = 85.0%` (`17/20`; CI `64–95%`)** (**ĐẠT** ngưỡng `85.0%`), tỉ lệ đạt từng lượt **`85.0%` (`34/40`)**, Trajectory tổng **`85.0%` (`34/40`)** (Q1 đủ node/tool bắt buộc **`95.0%`**, Q2 không bước cấm/thừa/retry **`90.0%`**), DoD Verifier cuối lượt **`90.0%` (`27/30`)**.
+* **Skill Eval (`2026.11.v2`, `15 ca`, `--llm`):** Cấu trúc **`ĐẠT (2/2 skill)`**, tỉ lệ đạt toàn bộ **`73.3%` (`11/15`; CI `48–89%`)**, Routing (Intent & Skill) **`100.0%` (`15/15`)**, không vi phạm nội dung cấm **`100.0%` (`15/15`)**, độ phủ khái niệm TB **`100.0%`**, Tools & Trajectory (Q1+Q2) **`80.0%` (`12/15`)** (3 ca tư vấn giá có tên quận nối thêm `search_rooms` sau `advisory_node`).
 
 #### C. Thực Nghiệm Ablation Study End-to-End (`eval.run ablation` — 10 kịch bản, 17 lượt/cấu hình):
 

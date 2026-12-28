@@ -1,0 +1,238 @@
+{
+  "location": {
+    "dataset_version": "location-eval-v1.0",
+    "dataset_digest": "f11d19ae78b3",
+    "mode": "pipeline_only",
+    "n_cases": 24,
+    "summary": {
+      "overall_pass_rate": {
+        "k": 24,
+        "n": 24,
+        "rate": 1.0,
+        "ci_lo": 0.8620194241710247,
+        "ci_hi": 1.0
+      },
+      "pipeline_pass_rate": {
+        "k": 24,
+        "n": 24,
+        "rate": 1.0,
+        "ci_lo": 0.8620194241710247,
+        "ci_hi": 1.0
+      }
+    },
+    "by_category": {
+      "admin_resolution": {
+        "k": 4,
+        "n": 4,
+        "rate": 1.0,
+        "ci_lo": 0.5100999795960008,
+        "ci_hi": 1.0
+      },
+      "corridor_multi_anchor": {
+        "k": 4,
+        "n": 4,
+        "rate": 1.0,
+        "ci_lo": 0.5100999795960008,
+        "ci_hi": 1.0
+      },
+      "grounding_with_road_distance": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci_lo": 0.43849391955098227,
+        "ci_hi": 1.0
+      },
+      "location_state_and_pivot": {
+        "k": 4,
+        "n": 4,
+        "rate": 1.0,
+        "ci_lo": 0.5100999795960008,
+        "ci_hi": 1.0
+      },
+      "place_and_retry": {
+        "k": 4,
+        "n": 4,
+        "rate": 1.0,
+        "ci_lo": 0.5100999795960008,
+        "ci_hi": 1.0
+      },
+      "road_distance_two_stage": {
+        "k": 5,
+        "n": 5,
+        "rate": 1.0,
+        "ci_lo": 0.5655085052479191,
+        "ci_hi": 1.0
+      }
+    },
+    "cases": [
+      {
+        "case_id": "loc_admin_01_q7_abbr",
+        "category": "admin_resolution",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=admin, ids={'city_id': 79, 'district_id': 778, 'ward_id': None}"
+      },
+      {
+        "case_id": "loc_admin_02_ward_with_district",
+        "category": "admin_resolution",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=admin, ids={'city_id': 79, 'district_id': 784, 'ward_id': 1001}"
+      },
+      {
+        "case_id": "loc_admin_03_cross_province_di_an",
+        "category": "admin_resolution",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=admin, ids={'city_id': 74, 'district_id': 724, 'ward_id': None}"
+      },
+      {
+        "case_id": "loc_admin_04_not_found",
+        "category": "admin_resolution",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=admin_not_found, ids={'city_id': None, 'district_id': None, 'ward_id': None}"
+      },
+      {
+        "case_id": "loc_place_01_uit_canonical",
+        "category": "place_and_retry",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=point, attempts=1, coords=(10.87,106.803)"
+      },
+      {
+        "case_id": "loc_place_02_retry_fallback_raw",
+        "category": "place_and_retry",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=point, attempts=2, coords=(10.8507,106.7719)"
+      },
+      {
+        "case_id": "loc_place_03_ambiguous",
+        "category": "place_and_retry",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=ambiguous, attempts=1, coords=(None,None)"
+      },
+      {
+        "case_id": "loc_place_04_unresolved",
+        "category": "place_and_retry",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "kind=unresolved_point, attempts=1, coords=(None,None)"
+      },
+      {
+        "case_id": "loc_corridor_01_metro_parallel",
+        "category": "corridor_multi_anchor",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "resolved=4, names=['Ga Bến Thành', 'Ga Thảo Điền', 'Ga Thủ Đức', 'Ga Đại học Quốc Gia']"
+      },
+      {
+        "case_id": "loc_corridor_02_dedup_close_stops",
+        "category": "corridor_multi_anchor",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "resolved=2, names=['Ga A', 'Ga B']"
+      },
+      {
+        "case_id": "loc_corridor_03_ambiguous_stop_fallback",
+        "category": "corridor_multi_anchor",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "resolved=2, names=['Ga Tân Cảng', 'Ga An Phú']"
+      },
+      {
+        "case_id": "loc_corridor_04_all_fail_empty",
+        "category": "corridor_multi_anchor",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "resolved=0, names=[]"
+      },
+      {
+        "case_id": "loc_road_01_osrm_lng_lat_order",
+        "category": "road_distance_two_stage",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "path=/table/v1/driving/106.803000,10.870000;106.810000,10.875000;106.798000,10.868000, res=[(2100.0, 360.0), (650.0, 110.0)]"
+      },
+      {
+        "case_id": "loc_road_02_single_landmark_format",
+        "category": "road_distance_two_stage",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "d0=2.1 km (~6 phút), d1=650m (~2 phút)"
+      },
+      {
+        "case_id": "loc_road_03_multi_anchor_grouping",
+        "category": "road_distance_two_stage",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "groups={(10.8467, 106.7717): 2, (10.8025, 106.7335): 1}"
+      },
+      {
+        "case_id": "loc_road_04_fallback_and_sanity",
+        "category": "road_distance_two_stage",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "sources=['road', 'straight', 'straight']"
+      },
+      {
+        "case_id": "loc_road_05_ttl_cache_hit",
+        "category": "road_distance_two_stage",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "calls=1"
+      },
+      {
+        "case_id": "loc_ground_01_accepts_road_km",
+        "category": "grounding_with_road_distance",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "grounded=True, issues=0"
+      },
+      {
+        "case_id": "loc_ground_02_flags_fabricated_distance",
+        "category": "grounding_with_road_distance",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "grounded=False, issues=1"
+      },
+      {
+        "case_id": "loc_ground_03_accepts_nearest_anchor_text",
+        "category": "grounding_with_road_distance",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "grounded=True, issues=0"
+      },
+      {
+        "case_id": "loc_state_01_pivot_metro_to_admin",
+        "category": "location_state_and_pivot",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "anchors=0, district_id=778, lat=None"
+      },
+      {
+        "case_id": "loc_state_02_pivot_place_to_place",
+        "category": "location_state_and_pivot",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "district_id=None, coords=(10.81,106.71)"
+      },
+      {
+        "case_id": "loc_state_03_min_distance_multi_anchor",
+        "category": "location_state_and_pivot",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "min_dist_km=0.20261125114365688"
+      },
+      {
+        "case_id": "loc_state_04_candidate_selection",
+        "category": "location_state_and_pivot",
+        "layer": "pipeline",
+        "passed": true,
+        "detail": "d_pt=0.9452002165576416, d_none=None"
+      }
+    ]
+  }
+}

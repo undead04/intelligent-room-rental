@@ -10,8 +10,9 @@ Giao diện người dùng cho **Hệ Thống Hỗ Trợ Quyết Định Thuê P
 * **Thư viện UI**: [React 19](https://react.dev/)
 * **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
 * **Ngôn ngữ**: TypeScript 5
+* **Bản đồ & Trực quan hóa**: Custom SVG Radar Map (`RoomMapPanel`) kết hợp Google Maps Embed (`<iframe>` tại `LocationMap` & tab Google Map trong `RoomMapPanel`)
 * **Font & Icon**: Be Vietnam Pro, Plus Jakarta Sans, Google Material Symbols Outlined
-* **API Communication**: Fetch API kết nối FastAPI backend
+* **API Communication**: Fetch API kết nối FastAPI backend & AI Agent (REST + SSE, hỗ trợ BYOK header `X-Gemini-Api-Key`)
 
 ---
 
@@ -38,13 +39,13 @@ frontend/
 │   │   ├── tim-kiem-ai/         # Không gian làm việc AI Agent (/tim-kiem-ai)
 │   │   │   ├── page.tsx         # Giao diện 3 cột: Chat AI, Danh sách phòng Rerank, Bản đồ & Đánh giá tiêu chí
 │   │   │   ├── types.ts         # Types riêng cho AI Workspace
-│   │   │   ├── _components/     # AiChatPanel, RoomResultsPanel, RoomMapPanel, AgentInsightPanel
-│   │   │   └── _hooks/          # useAiChat
+│   │   │   ├── _components/     # AiChatPanel, RoomResultsPanel, RoomMapPanel, AgentInsightPanel, AgentTracePanel, GeminiKeyModal, RoomSnapshotCard
+│   │   │   └── _hooks/          # useAiChat, useGeminiApiKey
 │   │   └── tra-cuu-gia-tro/     # Trang tra cứu & phân tích thị trường giá trọ
 │   │       ├── page.tsx
 │   │       ├── _components/     # PriceStatsOverview, PriceStatsFilterBar, PriceStatsTable
 │   │       └── _hooks/          # usePriceStats
-│   ├── components/              # Các components tái sử dụng (SiteLayout, Navbar, Footer,
+│   ├── components/              # Các components tái sử dụng (SiteLayout, Navbar, Footer, FavoritesDrawer,
 │   │                            # FilterModal, KpiCard, Breadcrumbs, BackendConnectionError, skeleton/...)
 │   ├── hooks/                   # Custom React Hooks (useFilterOptions, useLocations...)
 │   ├── lib/
@@ -71,7 +72,7 @@ frontend/
    - Sắp xếp linh hoạt: Tin mới nhất, Giá tăng dần/giảm dần, Diện tích.
    - Phân trang kết quả tìm kiếm với URL query params đồng bộ.
 3. **Không Gian Tìm Kiếm & Ra Quyết Định Cùng AI (`/tim-kiem-ai`)**:
-   - Giao diện 3 cột trực quan: Khung hội thoại đa lượt (`AiChatPanel`), Danh sách phòng được xếp hạng theo điểm phù hợp `matchScore` (`RoomResultsPanel`), Bản đồ tương tác (`RoomMapPanel`) và Bảng đánh giá độ phù hợp theo từng tiêu chí (`AgentInsightPanel`).
+   - Giao diện trực quan gồm: Khung hội thoại đa lượt (`AiChatPanel`), Danh sách phòng được xếp hạng (`RoomResultsPanel`, kèm lưu nhanh `RoomSnapshotCard`), Bản đồ tương tác **Custom SVG Radar + Google Maps Embed** (`RoomMapPanel`, hỗ trợ ghim đa điểm mốc Multi-Anchor và mở modal phóng to), Bảng đánh giá độ phù hợp theo tiêu chí (`AgentInsightPanel`), Theo dõi vết suy luận thời gian thực (`AgentTracePanel`) và Hộp thoại gắn Gemini API Key cá nhân (`GeminiKeyModal` — chế độ BYOK stateless).
 4. **Chi Tiết Phòng Trọ (`/phong-tro/[id]`)**:
    - Thư viện hình ảnh thực tế, mô tả chi tiết, bản đồ vị trí, thông số cốt lõi (diện tích, loại phòng, nội thất, tiền cọc).
    - **Tiện ích & Trang thiết bị thông minh**: Trích xuất từ `concept_scores` theo bộ 17 mã tiện ích chuẩn (`AmenityKey`) chia làm 3 nhóm (*Tiện ích phòng*, *Quy định & Lối sống*, *An ninh & An toàn*), chỉ hiển thị các tiện ích phòng hiện có.
@@ -123,6 +124,7 @@ Mở trình duyệt và truy cập: [http://localhost:3000](http://localhost:300
 | `npm run start` | Khởi chạy server production sau khi đã build |
 | `npm run lint` | Kiểm tra lỗi cú pháp và code style với ESLint |
 | `npx tsc --noEmit` | Kiểm tra toàn bộ kiểu dữ liệu TypeScript không xuất file |
+| `node --test src/app/tim-kiem-ai/_components/*.test.mjs src/lib/storage/*.test.mjs src/lib/utils/*.test.mjs` | Chạy 27 Frontend Node unit tests (`roomMapUtils`, `snapshotUtils`, `traceUtils`, `favorites`, `geminiKey`, `amenities`) |
 
 ---
 

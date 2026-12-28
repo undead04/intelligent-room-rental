@@ -48,6 +48,10 @@ flowchart LR
    - Tự động quét thư mục `ai-agent/skills/*/SKILL.md` (`rental-contract-advisor`, `market-price-advisor`), hỗ trợ tham vấn đơn hoặc đa kỹ năng (`skill_slugs` / `matched_skills`) qua `skill_context` cô lập (không ghi đè `session.preferences`), và có cơ chế `is_market_only_patch` ngăn việc coi nhầm truy vấn giá thị trường thành tác vụ `search`.
 7. **Decision Insights (`intelligence/insights.py` & `intelligence/advice.py`)**:
    - Sinh tóm tắt `DecisionInsight` (`top_1_reason`, `trade_offs`, `verification_checklist`) với nhãn thứ hạng động (`Top {rank}`, VD `Top 6` so với `Top 7` trên Trang 2) để phục vụ log SSE trace (`decision_node`), câu trả lời fallback xác định trong chat (`template_reply`) và response API khi phân trang.
+8. **Multi-Anchor Corridor Search, Two-stage OSRM Road Distance & BYOK (`tools/routing_service.py`, `core/config.py`)**:
+   - Hỗ trợ tìm kiếm đa điểm mốc theo tuyến (`corridor_stops`, `anchors`) với bán kính hành lang thích ứng (`2.0 → 3.0 → 4.0 km`), tự động gắn `nearest_anchor`.
+   - Sau khi Backend lọc/rerank tầng 1 bằng Haversine, `enrich_rooms_road_distance()` gọi batch **OSRM Table API** kèm in-memory TTL cache cho Top K phòng hiển thị (bật mặc định `ENABLE_ROAD_DISTANCE=true`, tự động fallback về Haversine nếu lỗi/timeout).
+   - Hỗ trợ chế độ **BYOK stateless** qua header `X-Gemini-Api-Key` (cô lập bằng `ContextVar` theo từng request, không lưu đĩa/trace, tùy chọn bắt buộc bằng `REQUIRE_USER_API_KEY=true`).
 
 ---
 
@@ -67,12 +71,12 @@ ai-agent/
 │   ├── routing.py               # Dynamic Routing logic
 │   ├── tracing.py               # TraceStore JSONL cô lập theo run_id/seq + che PII
 │   └── nodes/                   # guardrail, understand, clarification, advisory, retrieval, decision, verify, formatter
-├── tools/                       # Native LangChain Tools & Phân vùng Scopes (RETRIEVAL, DETAIL, ADVISORY)
+├── tools/                       # Native LangChain Tools, Phân vùng Scopes & OSRM Two-stage Road Distance (routing_service.py)
 ├── skills/                      # Dynamic Skill Discovery qua YAML triggers (rental-contract-advisor, market-price-advisor)
 ├── eval/                        # Hệ thống Eval 3 tầng (run.py, report.py, stability_and_regression.py, trajectory.py, llm_rubric.py, stats_analyzer.py, datasets/, suites/)
-├── eval_results/                # Báo cáo & JSON kết quả đánh giá (report.md, results.json, human_eval_report.md)
+├── eval_results/                # Báo cáo & JSON kết quả đánh giá (report.md, results.json, human_eval_report.md, location_v1/)
 ├── utils/                       # Tiện ích text, geo & đóng băng bất biến (freeze.py)
-├── tests/                       # 616 Unit & Integration Tests (100% Passed)
+├── tests/                       # 652 Unit & Integration Tests (100% Passed)
 ├── main.py                      # Uvicorn entrypoint (Port 8001)
 └── pyproject.toml / uv.lock     # Quản lý phụ thuộc uv
 ```
@@ -115,14 +119,14 @@ if res.insights:
 
 ## 🧪 4. Chạy Kiểm Thử & Đánh Giá (Unit Tests & Evaluation)
 
-Chạy toàn bộ 616 unit & integration tests của Homigo AI Agent (100% Passed):
+Chạy toàn bộ 652 unit & integration tests của Homigo AI Agent (100% Passed):
 ```powershell
 .\ai-agent\.venv\Scripts\pytest.exe ai-agent/tests -q
 ```
 
 Chạy các bộ đánh giá định lượng (Evaluation Suites):
 ```powershell
-# 1. Chạy trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Agent Eval v5 20 ca + Skill Eval v2 15 ca)
+# 1. Chạy trọn gói offline (Guardrail 137 ca + Grounding 600 ca + Location v1 24 ca + Agent Eval v5 20 ca + Skill Eval v2 15 ca)
 cd ai-agent; .\.venv\Scripts\python.exe -m eval.run all --out eval_results
 
 # 2. Chạy toàn diện với Cloud LLM + Backend thật (thêm NLU 44 ca + E2E/Ablation 15 kịch bản; --pacing 4.5 cho Gemini Free Tier)
@@ -133,6 +137,6 @@ cd ai-agent; .\.venv\Scripts\python.exe -m eval.run all --out eval_results
 ```
 
 Báo cáo hợp nhất kèm **Executive Summary 3 tầng** (đã chạy thực tế bằng Cloud LLM `gemini-3.5-flash-lite` với `--pacing 4.5`) được xuất ra [`eval_results/report.md`](eval_results/report.md) và tổng hợp chung tại [`docs/evaluation/reports/2026-11-evaluation-summary.md`](../docs/evaluation/reports/2026-11-evaluation-summary.md):
-- **Tầng 1 (An toàn, Trung thực & NLU):** Guardrail `137 ca` (Recall ngoài HARD `100.0%`, chặn nhầm `0.0%`), Grounding `600 ca` (Phát hiện lỗi `100.0%`, gắn cờ nhầm `0.0%`), NLU `44 ca vàng` (**`95.5%`**, `42/44` exact match).
-- **Tầng 2 (Quy trình Agent, Skill & Regression):** `Agent Eval` (`2026.11.v5`, `20 ca`, `k=2` với `--llm`, Full Graph System Trajectory: **`pass^2 = 85.0%` (`17/20`)**, Trajectory **`87.5%`**, Q1 **`97.5%`**, Q2 không bước cấm/thừa/retry **`90.0%`**, DoD Verifier cuối lượt **`100.0%`**), `Skill Eval` (`2026.11.v2`, `15 ca` với `--llm`: **`93.3%` (`14/15`)**, Routing **`100.0%`**, Trajectory **`100.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`) và cổng `Regression Gate` (`KEEP`/`REJECT`).
+- **Tầng 1 (An toàn, Trung thực, Định vị & NLU):** Guardrail `137 ca` (Recall ngoài HARD `100.0%`, chặn nhầm `0.0%`), Grounding `600 ca` (Phát hiện lỗi `100.0%`, gắn cờ nhầm `0.0%`), Location Eval `39 ca` (`location-eval-v1.0`: **`89.7%`**, `35/39` — Pipeline **`100.0%` (`24/24`)**, NLU **`73.3%` (`11/15`)** tại [`eval_results/report.md`](eval_results/report.md); snapshot `pipeline_only` tại [`eval_results/location_v1/report.md`](eval_results/location_v1/report.md)), NLU `44 ca vàng` (**`93.2%`**, `41/44` exact match).
+- **Tầng 2 (Quy trình Agent, Skill & Regression):** `Agent Eval` (`2026.11.v5`, `20 ca`, `k=2` với `--llm`, Full Graph System Trajectory: **`pass^2 = 85.0%` (`17/20`)**, Trajectory **`85.0%`**, Q1 **`95.0%`**, Q2 không bước cấm/thừa/retry **`90.0%`**, DoD Verifier cuối lượt **`90.0%`**), `Skill Eval` (`2026.11.v2`, `15 ca` với `--llm`: **`73.3%` (`11/15`)**, Routing **`100.0%`**, Trajectory **`80.0%`**, Cấu trúc **`2/2 skill`**), `LLM Rubric Evaluator` (`eval/llm_rubric.py`) và cổng `Regression Gate` (`KEEP`/`REJECT`).
 - **Tầng 3 (Thực nghiệm Hệ thống thật):** `E2E / Ablation` (`15 kịch bản`, giữ `0.0%` lỗi tới tay người dùng & `0.0%` fallback câu mẫu khi bật đủ Verify + Retry) và `Human Eval` (`stats_analyzer.py`).

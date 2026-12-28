@@ -43,7 +43,7 @@ flowchart TD
 * `formatter_node` ghép toàn bộ `partial_replies` + kết quả bước cuối thành một `AgentResponse` duy nhất trả về trong cùng lượt chat theo đúng thứ tự người dùng đã hỏi.
 
 ### Nguyên Tắc Phân Vùng Công Cụ (Tool Partitioning):
-* `retrieval_node`: Chỉ được cấp `RETRIEVAL_TOOLS` (`search_listings_hybrid`, `get_nearby_locations`).
+* `retrieval_node`: Phạm vi `RETRIEVAL_TOOLS` (`search_rooms` trong `tools/registry.py`; thực thi gọi trực tiếp hàm Python `search_rooms_api` tất định, kết hợp làm giàu khoảng cách đường bộ tầng 2 `enrich_rooms_road_distance` qua OSRM Table API).
 * `decision_node`: Chỉ được cấp `DETAIL_TOOLS` (`get_listing_detail`).
 * `advisory_node`: Chỉ được cấp `ADVISORY_TOOLS` (`list_housing_skills`, `consult_housing_skill`, `get_market_price_stats`); hỗ trợ tham vấn đơn hoặc đa kỹ năng (`skill_slugs` / `matched_skills`, ví dụ gộp cả cẩm nang hợp đồng `rental-contract-advisor` và tra cứu thống kê giá thị trường thực tế `market-price-advisor`) qua `skill_context` cô lập (không ghi đè `session.preferences`), và có thể tự gọi tool `get_market_price_stats` qua `bind_tools` khi NLU chưa trích được `location_text`. Cơ chế `is_market_only_patch` trong `nlu.py` / `understand.py` chặn việc coi nhầm `patch.location_text` của `market-price-advisor` thành tác vụ `search`, và `DoD Verifier` kiểm định `cond_skill_trace`, `cond_market_stats_trace`, `cond_no_unrequested_search` cho lượt `skill_advice`.
 * `formatter_node` / `response_node`: Không có quyền gọi tools, triệt tiêu ảo giác tool calls.
@@ -81,7 +81,7 @@ flowchart TD
    - Vận hành thuần trên 1 Cloud model duy nhất qua `core/llm.py` (`core/config.py` làm SSOT).
    - `tools/http.py` tự động retry tối đa `HTTP_MAX_RETRIES = 1` lần khi gặp lỗi kết nối/timeout hoặc HTTP `502/503/504` (không retry `4xx`/404).
 5. **Rate Limit Resilience:**
-   - Phân biệt Fast-fail cạn Quota ngày (`RESOURCE_EXHAUSTED` / 500 RPD) vs Exponential Backoff cho Rate Limit phút (15 RPM).
+   - Phân biệt Fast-fail cạn Quota ngày (`RESOURCE_EXHAUSTED` / 500 RPD) vs Linear Backoff (`2.0 * (attempt + 1)`) cho Rate Limit phút (15 RPM).
 6. **Phân Trang 10 Trang (`paged_rooms`, `MAX = 50` phòng), Chuyển Trang Kép & Tra Cứu Rank Toàn Cục:**
    - **Pre-fetch 1 lần theo phiên (`retrieval.py`, `session_store.py`):** `retrieval_node` gọi `search_rooms` với `limit = 50` (không dùng `offset`), lưu tối đa `MAX_PAGED_ROOMS = 50` phòng (`10` trang × `5` phòng/trang) vào `SessionData.paged_rooms` (persist trong SQLite qua `PersistentSessionStore`), đồng thời chỉ nạp `5` phòng của trang hiện tại vào `decision_node` và `formatter_node` (`AgentResponse` gồm thêm `page`, `page_size`, `total_rooms`, `total_pages`).
    - **Hai kênh chuyển trang không gọi lại Vector Search:**
@@ -105,7 +105,7 @@ flowchart TD
 3. **Validation 3 Tầng Theo Chi Phí Tăng Dần (`verify_answer_grounding`):**
    - **Tầng 1 (`schema_format`):** Kiểm tra kiểu chuỗi, rỗng, vi phạm bảng Markdown (`|...|`) / đường kẻ ngang (`---`). Sai thì dừng ngay (*short-circuit*).
    - **Tầng 2 (`business_rule`):** Kiểm tra ràng buộc cứng từng phòng và Scope Binding (chống tráo giá/diện tích giữa Top phòng). Sai thì dừng ngay trước Tầng 3.
-   - **Tầng 3 (`external_cross_check`):** Đối chiếu mã phòng, VND, $m^2$, khoảng cách (trích từ `r.distance`, `r.title`, `r.address`, `pref.max_distance_km` và `extra_texts`) với DB/`tool_evidence`, và chỉ gọi LLM Critic (`critic_answer_validation`, có truyền `<task_context>`) khi cả 3 tầng code đã qua.
+   - **Tầng 3 (`external_cross_check`):** Đối chiếu mã phòng, VND, $m^2$, khoảng cách (trích từ `r.distance`, `r.title`, `r.address`, `pref.max_distance_km` và `extra_texts`) với DB/`tool_evidence`, và hỗ trợ LLM Critic tùy chọn (`critic_answer_validation`, điều khiển qua cờ `enable_critic` mặc định `False` ở Production để tối ưu độ trễ và chi phí API, có truyền `<task_context>`) khi cả 3 tầng code đã qua.
    - Mọi lỗi dùng cấu trúc `ValidationIssue` nêu rõ *trường sai*, *giá trị nhận được*, *dạng mong đợi* để vòng tự sửa có giới hạn (`max_answer_retries = 2`) điều chỉnh.
 4. **DoD & Independent Verifier (`ai-agent/safety/dod_verifier.py` + `verify_node`):**
    - `derive_dod_spec` suy các điều kiện DoD từ yêu cầu (`intent`, `preferences`, `matched_skill`), gắn rõ `verifier_type` (`state_code` | `trace_code` | `rubric` | `human`), toán tử, ngưỡng + đơn vị đo (hoặc `unverifiable_reason`).
@@ -132,6 +132,6 @@ flowchart TD
 5. **LLM Rubric Evaluator (`eval/llm_rubric.py`):**
    - Đánh giá tiêu chí ngữ nghĩa (`CLARIFICATION_RUBRIC`, `ADVISORY_RUBRIC`) với 4 mức gồm `insufficient_evidence`, ép xuất `reasoning` trước phán quyết `level`, gắn `advisory_only` + `same_model_bias_warning`, và cung cấp `calibrate_judge_with_human()`.
 6. **Chạy Hợp Nhất 3 Tầng (`eval/run.py all` & `eval/report.py`):**
-   - Gom `guardrail` (137 ca), `grounding` (600 ca), `nlu` (44 ca), `agent_eval` (20 ca), `skills` (15 ca) và `e2e`/`ablation` (15 kịch bản) vào **1 báo cáo duy nhất** có **Executive Summary** ở đầu.
+   - Gom `guardrail` (137 ca), `grounding` (600 ca), `location` (39 ca khi chạy `--llm`: 24 pipeline + 15 NLU LLM, `location-eval-v1.0`), `nlu` (44 ca), `agent_eval` (20 ca), `skills` (15 ca) và `e2e`/`ablation` (15 kịch bản) vào **1 báo cáo duy nhất** có **Executive Summary** ở đầu.
 
 
